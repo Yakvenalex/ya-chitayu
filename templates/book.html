@@ -1,0 +1,128 @@
+{% extends 'base.html' %}
+{% from 'macros.html' import cover, date_picker, interval, reading_progress, session_pages %}
+{% block title %}{{ book.title }} · Я.Читаю{% endblock %}
+{% block content %}
+  <a href="{{ shelf_url }}" class="text-action backlink">← К книгам</a>
+  <section class="panel book-hero">
+    <div class="book-cover-stage">{{ cover(book, 'cover-large') }}</div>
+    <div class="min-w-0">
+      <p class="eyebrow">{{ book.author }}</p>
+      <h1>{{ book.title }}</h1>
+      <div class="book-metrics flex flex-wrap items-center gap-2 reading-count">
+        {% if book.last_page is not none %}
+          <span class="current-page">Закладка · стр. {{ book.last_page }}</span>
+          <span>{{ book.pages_read }} стр. в журнале</span>
+        {% elif not book.page_count %}<span>{{ book.pages_read }} стр.</span>{% endif %}
+        <span>{{ book.minutes_read|duration }}</span>
+        <span>{% if book.started_on %}Начал {{ book.started_on|date_ru }}{% else %}Ещё без записей{% endif %}</span>
+      </div>
+    </div>
+    <a class="button button-secondary book-edit" href="/books/{{ book.id }}/edit">Редактировать</a>
+    {% if book.page_count %}{{ reading_progress(book) }}{% endif %}
+    <form action="{{ status_action }}" method="post" class="book-status" id="reading-status" aria-label="Статус чтения">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <p class="eyebrow">Статус чтения</p>
+      <div class="status-control">
+        {% for value, label in reading_statuses.items() %}
+          <button type="submit" name="reading_status" value="{{ value }}" aria-pressed="{{ 'true' if book.reading_status == value else 'false' }}">
+            {% if value == 'reading' %}<span class="eye-icon" aria-hidden="true"></span>{% endif %}{{ label }}
+          </button>
+        {% endfor %}
+      </div>
+    </form>
+    {% if book.description %}
+      <details class="book-description">
+        <summary><span>О книге</span><span class="chevron" aria-hidden="true">⌄</span></summary>
+        <p>{{ book.description }}</p>
+      </details>
+    {% endif %}
+  </section>
+
+  <div class="section-heading">
+    <div><p class="eyebrow">Журнал книги</p><h2>{{ 'Сегодня, ' if day == today else '' }}{{ day|date_ru }}</h2></div>
+    {{ date_picker('/books/' ~ book.id, day) }}
+  </div>
+  {% if error and not (timing and timer.stopped_at and values.get('timer_started_at') == timer.started_at) %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
+  {% if saved == 'session' %}<p class="notice" role="status">Сеанс сохранён.</p>{% elif saved == 'total' %}<p class="notice" role="status">Итог дня сохранён.</p>{% elif saved == 'removed' %}<p class="notice" role="status">Запись удалена.</p>{% endif %}
+
+  {% include 'timer.html' %}
+
+  <div class="grid gap-4 md:grid-cols-2">
+    <form action="/books/{{ book.id }}/reading" method="post" class="panel form-stack reading-form">
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <input type="hidden" name="mode" value="session">
+      <h3 class="form-heading"><span class="tile-icon"><span class="ui-icon icon-clock" aria-hidden="true"></span></span>Добавить сеанс</h3>
+      <div class="grid grid-cols-2 gap-3">
+        <label class="col-span-2">Дата<input type="date" name="day" value="{{ values.get('day', day.isoformat()) if mode == 'session' and not values.get('entry_id') else day.isoformat() }}" required></label>
+        <label>Начало<input type="time" name="start_time" value="{{ values.get('start_time', '') if mode == 'session' and not values.get('entry_id') else '' }}" required></label>
+        <label>Конец<input type="time" name="end_time" value="{{ values.get('end_time', '') if mode == 'session' and not values.get('entry_id') else '' }}" required></label>
+      </div>
+      {{ session_pages(values if mode == 'session' and not values.get('entry_id') and not values.get('timer_started_at') else {}, suggested_page, latest_session_time, book_total=book.page_count) }}
+      <div class="reading-actions">
+        <button class="button button-primary" type="submit">Записать сеанс</button>
+      </div>
+    </form>
+
+    <section class="panel reading-form">
+      <form action="/books/{{ book.id }}/reading" method="post" class="form-stack">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="mode" value="total">
+        <h3 class="form-heading"><span class="tile-icon"><span class="ui-icon icon-calendar" aria-hidden="true"></span></span>Итог за день</h3>
+        <p class="muted text-sm">Если укажешь итог вручную, в статистику за день пойдёт это число. Время по сеансам суммируется.</p>
+        <label>Дата<input type="date" name="day" value="{{ values.get('day', day.isoformat()) if mode == 'total' else day.isoformat() }}" required></label>
+        <label>Всего прочитано страниц<input type="number" name="pages" min="0" max="1000000" inputmode="numeric" value="{{ values.get('pages', '') if mode == 'total' else (summary.manual_pages if summary and summary.manual_pages is not none else '') }}" required></label>
+        <div class="reading-actions">
+          {% if summary and summary.manual_pages is not none %}
+            <button type="submit" form="remove-daily-total" class="text-action justify-self-start">Убрать ручной итог</button>
+          {% endif %}
+          <button class="button button-primary" type="submit">Сохранить итог</button>
+        </div>
+      </form>
+      {% if summary and summary.manual_pages is not none %}
+        <form id="remove-daily-total" method="post" action="/books/{{ book.id }}/reading/remove" data-confirm="Убрать итог, введённый вручную?" hidden>
+          <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="day" value="{{ day.isoformat() }}">
+        </form>
+      {% endif %}
+    </section>
+  </div>
+
+  {% if summary %}
+    <section class="panel log-panel mt-5">
+      <div class="log-heading"><h3>Записи за {{ day|date_ru }}</h3><span class="reading-count">{{ summary.pages }} стр. · {{ summary.minutes|duration }}</span></div>
+      {% if sessions %}
+        <ul class="log-list">
+          {% for item in sessions %}
+            <li>
+              <details {% if values.get('entry_id') == item.id|string %}open{% endif %}>
+                <summary><span>{{ interval(item) }}{% if item.page_after is not none %}<small class="muted block">{{ item.page_before }} → {{ item.page_after }} стр.</small>{% endif %}</span><span>{{ item.pages }} стр. · {{ item.minutes|duration }} <span class="chevron" aria-hidden="true">⌄</span></span></summary>
+                <form action="/books/{{ book.id }}/reading" method="post" class="session-edit">
+                  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="mode" value="session"><input type="hidden" name="entry_id" value="{{ item.id }}">
+                  {% set restore = values.get('entry_id') == item.id|string %}
+                  <label>Дата<input type="date" name="day" value="{{ values.day if restore else item.day }}" required></label>
+                  <label>Начало<input type="time" name="start_time" value="{{ values.start_time if restore else item.start_time }}" required></label>
+                  <label>Конец<input type="time" name="end_time" value="{{ values.end_time if restore else item.end_time }}" required></label>
+                  {{ session_pages(values if restore else item, saved_session=not restore, book_total=book.page_count) }}
+                  <button class="button button-secondary self-end" type="submit">Обновить</button>
+                </form>
+                <form action="/books/{{ book.id }}/reading/remove" method="post" class="px-3 pb-3" data-confirm="Удалить этот сеанс?">
+                  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="day" value="{{ item.day }}"><input type="hidden" name="entry_id" value="{{ item.id }}">
+                  <button class="text-action danger" type="submit">Удалить сеанс</button>
+                </form>
+              </details>
+            </li>
+          {% endfor %}
+        </ul>
+      {% endif %}
+    </section>
+  {% endif %}
+  {% if history %}
+    <section class="panel log-panel mt-5">
+      <div class="log-heading"><h3>История чтения</h3></div>
+      <ul class="log-list">
+        {% for row in history %}
+          <li><a href="/books/{{ book.id }}?day={{ row.day }}" class="log-line"><span>{{ row.day|date_ru }}</span><span>{{ row.pages }} стр. · {{ row.minutes|duration }}</span></a></li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
+{% endblock %}

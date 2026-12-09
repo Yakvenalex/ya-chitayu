@@ -1,0 +1,82 @@
+{% macro cover(book, extra='') %}
+  {% if book.has_cover %}
+    <img class="book-cover {{ extra }}" src="/books/{{ book.id }}/cover" alt="Обложка книги «{{ book.title }}»" width="96" height="135" loading="lazy">
+  {% else %}
+    <span class="book-cover cover-fallback {{ extra }}" aria-hidden="true"><span>{{ book.title[0]|upper }}</span></span>
+  {% endif %}
+{% endmacro %}
+
+{% macro percent(tenths, partial) -%}
+  {%- if partial and tenths == 0 -%}
+    &lt;0,1%
+  {%- elif partial and tenths == 1000 -%}
+    &gt;99,9%
+  {%- else -%}
+    {{ tenths // 10 }}{% if tenths % 10 %},{{ tenths % 10 }}{% endif %}%
+  {%- endif -%}
+{%- endmacro %}
+
+{% macro reading_progress(book, compact=false) %}
+  {% set total = book.page_count %}
+  {% set has_position = book.reading_position is not none %}
+  {% set position = book.reading_position if has_position else book.pages_read %}
+  {% set read = [position, total]|min %}
+  {% set remaining = total - read %}
+  {% set tenths = (read * 1000 + total // 2) // total %}
+  {% set partial = read > 0 and remaining > 0 %}
+  <div class="{{ 'shelf-progress' if compact else 'book-progress panel' }}">
+    {% if compact %}
+      <div class="shelf-progress-summary">
+        <span>{{ 'Стр. ' if has_position else '' }}{{ position }} из {{ total }}{% if not has_position %} стр.{% endif %}</span><strong>{{ percent(tenths, partial) }}</strong>
+      </div>
+    {% else %}
+      <div class="book-progress-summary">
+        <div><strong>{{ percent(tenths, partial) }}</strong><span>{{ 'Страница' if has_position else 'Прочитано' }} {{ position }} из {{ total }}{% if not has_position %} стр.{% endif %}</span></div>
+        <div><strong>{{ percent(1000 - tenths, partial) }}</strong><span>Осталось {{ remaining }} стр.</span></div>
+      </div>
+    {% endif %}
+    <progress value="{{ read }}" max="{{ total }}" aria-label="Прогресс чтения" aria-valuetext="{{ read }} из {{ total }} стр."></progress>
+  </div>
+{% endmacro %}
+
+{% macro device_pages(value) %}
+  <label>Страниц на устройстве<input type="number" name="device_page_count" min="1" max="1000000" inputmode="numeric" value="{{ value or '' }}"></label>
+{% endmacro %}
+
+{% macro session_pages(data, suggested_page=none, latest_session_time='', saved_session=false, book_total=none, timer=none) %}
+  {% set before = data.page_before if data.page_before is defined and data.page_before is not none else '' %}
+  {% set after = data.page_after if data.page_after is defined and data.page_after is not none else '' %}
+  {% set manual_pages = data.pages if data.pages is defined and (not saved_session or after == '') else '' %}
+  <div class="session-pages" data-session-pages {% if book_total %}data-book-total="{{ book_total }}"{% endif %}
+       {% if timer %}data-fixed-start data-suggested-page="{{ timer.page_before }}" data-device-total="{{ timer.device_page_count or '' }}" data-device-before="{{ timer.device_page_before if timer.device_page_before is not none else '' }}"
+       {% elif suggested_page is not none %}data-suggested-page="{{ suggested_page }}" data-latest-session-time="{{ latest_session_time }}"{% endif %}>
+    <div class="grid grid-cols-2 gap-3">
+      <label>Со страницы<input type="number" name="page_before" min="0" max="1000000" inputmode="numeric" placeholder="Автоматически" value="{{ before }}"></label>
+      <label>До страницы<input type="number" name="page_after" min="0" max="1000000" inputmode="numeric" value="{{ after }}"></label>
+    </div>
+    {% if book_total %}
+      <details class="manual-session-pages" {% if data.device_page_count %}open{% endif %}>
+        <summary><span>Другое число страниц на читалке</span><span class="chevron" aria-hidden="true">⌄</span></summary>
+        {{ device_pages(data.device_page_count) }}
+        <p class="muted pb-1 text-xs">Введи страницы как на экране. Журнал пересчитает их к {{ book_total }} стр.</p>
+      </details>
+    {% endif %}
+    <p class="muted text-xs" data-session-preview aria-live="polite">{{ 'Если оставить начальную страницу пустой, трекер возьмёт её из таймера.' if timer else 'Если не указать начальную страницу, трекер возьмёт позицию из журнала.' }}</p>
+    <details class="manual-session-pages" {% if manual_pages != '' %}open{% endif %}>
+      <summary><span>Ввести количество вручную</span><span class="chevron" aria-hidden="true">⌄</span></summary>
+      <label>Прочитано страниц<input type="number" name="pages" min="0" max="1000000" inputmode="numeric" value="{{ manual_pages }}"></label>
+    </details>
+  </div>
+{% endmacro %}
+
+{% macro interval(item) %}
+  {{ item.start_time }}–{{ item.end_time }}{% if item.end_time < item.start_time %}<span class="muted"> (+1 день)</span>{% endif %}
+{% endmacro %}
+
+{% macro date_picker(action, day) %}
+  <form method="get" action="{{ action }}" class="date-picker">
+    <label class="sr-only" for="view-day">Дата</label>
+    <input id="view-day" type="date" name="day" value="{{ day.isoformat() }}" required>
+    <button class="button button-secondary" type="submit">Открыть</button>
+  </form>
+{% endmacro %}

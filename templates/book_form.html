@@ -1,0 +1,28 @@
+{% extends 'base.html' %}
+{% from 'macros.html' import cover %}
+{% block title %}{{ 'Редактировать книгу' if book else 'Новая книга' }} · Я.Читаю{% endblock %}
+{% block content %}
+  <a class="text-action backlink" href="{{ '/books/' ~ book.id if book else '/' }}">← {{ 'К книге' if book else 'К книгам' }}</a>
+  <div class="page-heading"><h1>{{ 'Редактировать книгу' if book else 'Новая книга' }}</h1></div>
+  <form action="{{ '/books/' ~ book.id ~ '/edit' if book else '/books/new' }}" method="post" enctype="multipart/form-data" class="panel edit-panel form-stack">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
+    <label>Название<input type="text" name="title" maxlength="200" value="{{ values.get('title', '') }}" required></label>
+    <label>Автор<input type="text" name="author" maxlength="160" value="{{ values.get('author', '') }}" required></label>
+    <label>Короткое описание <span class="optional">по желанию</span><textarea name="description" maxlength="1500" rows="3">{{ values.get('description', '') }}</textarea></label>
+    <label>Всего страниц <span class="optional">по желанию</span><input type="number" name="page_count" min="1" max="1000000" inputmode="numeric" value="{{ values.get('page_count') or '' }}"></label>
+    <label>Дата начала <span class="optional">по желанию</span><input type="date" name="start_date" value="{{ values.get('start_date') or '' }}"></label>
+    <div class="cover-upload">
+      {% if book and book.has_cover %}{{ cover(book) }}{% endif %}
+      <div class="min-w-0 grow form-stack">
+        <label>Обложка <span class="optional">по желанию</span><input type="file" name="cover" accept="image/jpeg,image/png,image/webp"></label>
+        <p class="muted text-sm">JPEG, PNG или WebP до 6 МБ.</p>
+        {% if book and book.has_cover %}<label class="check"><input type="checkbox" name="remove_cover"> Удалить текущую обложку</label>{% endif %}
+      </div>
+    </div>
+    <div class="flex flex-wrap gap-3">
+      <button type="submit" class="button button-primary">{{ 'Сохранить изменения' if book else 'Добавить книгу' }}</button>
+      <a class="button button-secondary" href="{{ '/books/' ~ book.id if book else '/' }}">Отмена</a>
+    </div>
+  </form>
+{% endblock %}

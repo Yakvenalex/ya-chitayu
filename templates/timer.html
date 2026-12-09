@@ -1,0 +1,65 @@
+{% from 'macros.html' import device_pages, session_pages %}
+<section class="panel timer-panel" id="reading-timer" aria-labelledby="timer-heading">
+  <div class="timer-top">
+    <h3 class="form-heading" id="timer-heading"><span class="tile-icon"><span class="ui-icon icon-clock" aria-hidden="true"></span></span>Таймер чтения</h3>
+    {% if timing %}
+      <span class="timer-clock" role="timer" {% if not timer.stopped_at and not timer.paused_at %}data-reading-clock="{{ timing.seconds }}"{% endif %}>{{ '%02d:%02d:%02d'|format(timing.seconds // 3600, timing.seconds // 60 % 60, timing.seconds % 60) }}</span>
+    {% endif %}
+  </div>
+  {% if not timer %}
+    <form action="/books/{{ book.id }}/timer#reading-timer" method="post" class="timer-start"
+          {% if book.page_count %}data-timer-start data-book-total="{{ book.page_count }}" data-suggested-page="{{ timer_start_page }}"{% endif %}>
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+      <div class="timer-actions">
+        <label>Со страницы<input type="number" name="page_before" min="0" max="1000000" inputmode="numeric" placeholder="Автоматически" value="{{ values.get('page_before', '') if mode == 'timer-start' else '' }}"></label>
+        {% if book.page_count %}{{ device_pages(values.get('device_page_count', '') if mode == 'timer-start' else '') }}{% endif %}
+        <button class="button button-primary" name="action" value="start" type="submit">Начать чтение</button>
+      </div>
+      {% if book.page_count %}
+        <p class="muted text-xs">Укажи число страниц на устройстве, если оно отличается от {{ book.page_count }} стр. в карточке книги.</p>
+      {% else %}
+        <p class="muted text-xs">Чтобы пересчитывать страницы между устройствами, <a class="font-semibold text-accent underline" href="/books/{{ book.id }}/edit">укажи число страниц книги</a>.</p>
+      {% endif %}
+    </form>
+  {% elif not timing %}
+    <a class="button button-secondary min-w-0 max-w-full justify-self-start" href="/books/{{ timer.book_id }}#reading-timer"><span class="min-w-0 break-words">К таймеру книги «{{ timer.title }}»</span></a>
+  {% else %}
+    <p class="muted text-sm">
+      {% if timer.stopped_at %}{{ timing.start_time }}–{{ timing.end_time }} · {{ timing.minutes|duration }} чтения
+      {% else %}{% if timer.paused_at %}На паузе{% else %}Старт в {{ timing.start_time }}{% endif %} · со страницы {{ timer.device_page_before if timer.device_page_before is not none else timer.page_before }}{% endif %}
+    </p>
+    {% if not timer.stopped_at %}
+      <form action="/books/{{ book.id }}/timer#reading-timer" method="post" class="timer-actions">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="timer_started_at" value="{{ timer.started_at }}">
+        {% if timer.paused_at %}
+          <button class="button button-primary" name="action" value="resume" type="submit">Продолжить</button>
+          <button class="button button-secondary" name="action" value="stop" type="submit">Остановить</button>
+        {% else %}
+          <button class="button button-secondary" name="action" value="pause" type="submit">Пауза</button>
+          <button class="button button-primary" name="action" value="stop" type="submit">Остановить</button>
+        {% endif %}
+      </form>
+    {% else %}
+      <form action="/books/{{ book.id }}/reading#reading-timer" method="post" class="timer-finish">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="mode" value="session">
+        <input type="hidden" name="timer_started_at" value="{{ timer.started_at }}">
+        <input type="hidden" name="day" value="{{ timing.day.isoformat() }}">
+        <input type="hidden" name="start_time" value="{{ timing.start_time }}">
+        <input type="hidden" name="end_time" value="{{ timing.end_time }}">
+        {% if values.get('timer_started_at') == timer.started_at and error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
+        {{ session_pages(values if values.get('timer_started_at') == timer.started_at else {'device_page_count': timer.device_page_count}, book_total=book.page_count, timer=timer) }}
+        <div class="timer-actions">
+          <button class="button button-primary" type="submit">Сохранить сеанс</button>
+          <button class="text-action danger" type="submit" form="discard-reading-timer">Сбросить таймер</button>
+        </div>
+      </form>
+      <form id="discard-reading-timer" action="/books/{{ book.id }}/timer#reading-timer" method="post" data-confirm="Сбросить таймер без записи в журнал?" hidden>
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <input type="hidden" name="timer_started_at" value="{{ timer.started_at }}">
+        <input type="hidden" name="action" value="discard">
+      </form>
+    {% endif %}
+  {% endif %}
+</section>

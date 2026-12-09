@@ -1,0 +1,20 @@
+{% extends 'base.html' %}
+{% block title %}Войти · Я.Читаю{% endblock %}
+{% block content %}
+  <div class="login-shell">
+    <div class="login-art" aria-hidden="true">
+      <div class="book-stack"><span></span><span></span><span></span></div>
+    </div>
+    <section class="login-card panel">
+      <div class="brand"><span class="brand-mark" aria-hidden="true"></span>Я.Читаю</div>
+      <h1>Вход в журнал</h1>
+      {% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
+      <form action="/login" method="post" class="form-stack">
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label>Логин<input type="text" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" value="{{ username|default('') }}" required></label>
+        <label>Пароль<input type="password" name="password" autocomplete="current-password" required></label>
+        <button type="submit" class="button button-primary mt-1 w-full">Войти</button>
+      </form>
+    </section>
+  </div>
+{% endblock %}

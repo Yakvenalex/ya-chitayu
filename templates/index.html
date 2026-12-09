@@ -1,0 +1,124 @@
+{% extends 'base.html' %}
+{% from 'macros.html' import cover, reading_progress %}
+{% block title %}Книги · Я.Читаю{% endblock %}
+{% block content %}
+  <div class="page-heading library-heading">
+    <div class="space-y-1.5"><p class="eyebrow">{{ today|date_ru }}</p><h1>Мои книги</h1></div>
+    <a href="/books/new" class="button button-primary" aria-label="Добавить книгу"><span aria-hidden="true">＋</span><span class="sm:hidden">Добавить</span><span class="hidden sm:inline">Добавить книгу</span></a>
+  </div>
+
+  <form class="library-search" role="search" method="get" action="/">
+    {% if status_filter %}<input type="hidden" name="status" value="{{ status_filter }}">{% endif %}
+    <label class="sr-only" for="library-query">Поиск по названию и автору</label>
+    <div class="library-search-input">
+      <span class="search-mark" aria-hidden="true"></span>
+      <input id="library-query" type="search" name="q" placeholder="Название или автор" maxlength="240" value="{{ query }}">
+    </div>
+    <button class="button button-primary" type="submit">Найти</button>
+  </form>
+
+  {% if overview %}
+    <div class="summary-layout grid gap-3 sm:grid-cols-[.9fr_1.5fr]">
+      <section class="panel today-panel" aria-labelledby="today-heading">
+        <div class="today-top">
+          <h2 id="today-heading">Сегодня</h2>
+          <a href="/journal" class="inline-link">Журнал <span aria-hidden="true">→</span></a>
+        </div>
+        <div class="stat-pair">
+          <div><strong>{{ pages }}</strong><span>страниц</span></div>
+          <div><strong>{{ minutes }}</strong><span>минут чтения</span></div>
+        </div>
+      </section>
+      <section class="panel week-panel" aria-labelledby="week-heading">
+        <div class="flex items-baseline justify-between gap-x-3 gap-y-1 flex-wrap">
+          <h2 id="week-heading">Последние 7 дней</h2><span class="muted text-sm">Дней с чтением: {{ days_active }}</span>
+        </div>
+        <div class="week-chart">
+          {% for point in chart %}
+            <a class="chart-day{% if point.day == today %} is-today{% endif %}" href="/journal?day={{ point.day }}" aria-label="{{ point.day|date_ru }}, {{ point.pages }} стр.">
+              <span class="chart-value">{{ point.pages if point.logged else '–' }}</span>
+              <span class="bar-track" aria-hidden="true"><span class="bar" style="height:{{ point.height|round(2) }}%"></span></span>
+              <span class="chart-caption">{{ point.label }}</span>
+            </a>
+          {% endfor %}
+        </div>
+      </section>
+    </div>
+  {% endif %}
+
+  <section class="shelf" id="shelf" aria-label="Книжная полка">
+    <div class="shelf-heading">
+      <div class="flex items-baseline gap-x-3 gap-y-1 flex-wrap">
+        <h2>{{ 'Результаты поиска' if query else 'Библиотека' }}</h2>
+        <span class="shelf-count">{{ count|book_count }}</span>
+      </div>
+      {% if query %}<a href="{{ page_url(1, '', status_filter) }}" class="text-action">Сбросить поиск</a>{% endif %}
+    </div>
+    <nav class="shelf-filters status-control" aria-label="Фильтр по статусу чтения">
+      <a href="{{ page_url(1, query) }}" {% if not status_filter %}aria-current="page"{% endif %}>Все</a>
+      {% for value, label in reading_statuses.items() %}
+        <a href="{{ page_url(1, query, value) }}" {% if status_filter == value %}aria-current="page"{% endif %}>
+          {% if value == 'reading' %}<span class="eye-icon hidden sm:inline-grid" aria-hidden="true"></span>{% endif %}{{ label }}
+        </a>
+      {% endfor %}
+    </nav>
+    {% if books %}
+      <div class="shelf-grid">
+        {% for book in books %}
+          {% set book_path = '/books/' ~ book.id ~ shelf_query(current_page, query, status_filter) %}
+          <article class="shelf-item">
+            <a class="shelf-card" href="{{ book_path }}">
+              <div class="shelf-cover-stage" aria-hidden="true">
+                {{ cover(book, 'shelf-cover') }}
+              </div>
+              <div class="shelf-copy">
+                <h3 title="{{ book.title }}">{{ book.title }}</h3>
+                <p class="shelf-author" title="{{ book.author }}">{{ book.author }}</p>
+                {% if book.reading_status != 'unread' %}<span class="card-status" data-status="{{ book.reading_status }}">{{ reading_statuses[book.reading_status] }}</span>{% endif %}
+                {% if book.page_count %}
+                  {{ reading_progress(book, compact=true) }}
+                {% elif book.last_page is not none %}
+                  <p class="shelf-progress reading-count">Закладка · стр. {{ book.last_page }}</p>
+                {% elif book.started_on %}
+                  <p class="shelf-progress reading-count">{{ book.pages_read }} стр. прочитано</p>
+                {% endif %}
+              </div>
+            </a>
+            {% if book.reading_status == 'reading' %}
+              <a class="shelf-eye is-reading" href="{{ book_path }}#reading-status" title="Изменить статус" aria-label="Читаю «{{ book.title }}». Изменить статус">
+                <span class="eye-icon" aria-hidden="true"></span>
+              </a>
+            {% else %}
+              <form action="/books/{{ book.id }}/status{{ shelf_query(current_page, query, status_filter, source='shelf') }}" method="post">
+                <input type="hidden" name="csrf" value="{{ csrf }}">
+                <button class="shelf-eye" type="submit" name="reading_status" value="reading" title="Отметить «Читаю»" aria-label="Отметить «Читаю» для книги «{{ book.title }}»">
+                  <span class="eye-icon" aria-hidden="true"></span>
+                </button>
+              </form>
+            {% endif %}
+          </article>
+        {% endfor %}
+      </div>
+      {% if page_count > 1 %}
+        <div class="shelf-footer">
+          <p class="muted text-sm">{{ first_result }}–{{ last_result }} из {{ count }}</p>
+          <nav class="pagination" aria-label="Страницы книг">
+            {% if current_page > 1 %}<a href="{{ page_url(current_page - 1, query, status_filter) }}" rel="prev" aria-label="Предыдущая страница">←</a>{% endif %}
+            {% for number in page_links %}
+              {% if number is none %}<span class="pagination-gap" aria-hidden="true">…</span>
+              {% elif number == current_page %}<span aria-current="page" aria-label="Страница {{ number }}">{{ number }}</span>
+              {% else %}<a href="{{ page_url(number, query, status_filter) }}" aria-label="Страница {{ number }}">{{ number }}</a>{% endif %}
+            {% endfor %}
+            {% if current_page < page_count %}<a href="{{ page_url(current_page + 1, query, status_filter) }}" rel="next" aria-label="Следующая страница">→</a>{% endif %}
+          </nav>
+        </div>
+      {% endif %}
+    {% elif query %}
+      <div class="panel empty-state"><h3>Ничего не найдено</h3><p>Попробуй написать часть названия или фамилию автора.</p><a href="{{ page_url(1, '') }}" class="button button-secondary">Показать все книги</a></div>
+    {% elif status_filter %}
+      <div class="panel empty-state"><h3>Пока нет книг с этим статусом</h3><a href="{{ page_url(1, '') }}" class="button button-secondary">Показать все книги</a></div>
+    {% else %}
+      <div class="panel empty-state"><h3>Добавь первую книгу</h3><p>На странице книги можно записать сеанс или итог за день.</p><a href="/books/new" class="button button-secondary">Добавить книгу</a></div>
+    {% endif %}
+  </section>
+{% endblock %}

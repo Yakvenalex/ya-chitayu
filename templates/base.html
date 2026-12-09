@@ -1,0 +1,40 @@
+{% macro tabs() %}
+  <a href="/" {% if page == 'books' %}aria-current="page"{% endif %}>
+    <span class="ui-icon icon-books" aria-hidden="true"></span><span>Книги</span>
+  </a>
+  <a href="/journal" {% if page == 'journal' %}aria-current="page"{% endif %}>
+    <span class="ui-icon icon-calendar" aria-hidden="true"></span><span>Журнал</span>
+  </a>
+{% endmacro %}
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f5f7fc">
+  <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#10151f">
+  <title>{% block title %}Я.Читаю{% endblock %}</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <script src="/static/app.js" defer></script>
+</head>
+<body class="min-h-svh antialiased">
+  <a class="skip" href="#main">К содержанию</a>
+  {% if page %}
+    <header class="topbar">
+      <div class="shell topbar-inner">
+        <a href="/" class="brand"><span class="brand-mark" aria-hidden="true"></span>Я.Читаю</a>
+        <nav class="main-nav nav-control" aria-label="Основное меню">{{ tabs() }}</nav>
+        <form action="/logout" method="post" class="ml-auto lg:ml-0">
+          <input type="hidden" name="csrf" value="{{ csrf }}">
+          <button class="button button-quiet" type="submit">Выйти</button>
+        </form>
+      </div>
+    </header>
+  {% endif %}
+  <main id="main" {% if page %}class="shell main-content"{% endif %}>
+    {% block content %}{% endblock %}
+  </main>
+  {% if page %}<nav class="bottom-nav nav-control" aria-label="Основное меню">{{ tabs() }}</nav>{% endif %}
+</body>
+</html>

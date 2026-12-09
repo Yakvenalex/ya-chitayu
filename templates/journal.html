@@ -1,0 +1,38 @@
+{% extends 'base.html' %}
+{% from 'macros.html' import date_picker, interval %}
+{% block title %}Журнал · Я.Читаю{% endblock %}
+{% block content %}
+  <div class="page-heading"><h1>Журнал</h1>{{ date_picker('/journal', day) }}</div>
+  <section class="panel journal-day">
+    <div class="journal-nav">
+      <a class="button button-secondary" href="/journal?day={{ previous }}" aria-label="Предыдущий день">←</a>
+      <h2>{{ 'Сегодня, ' if day == today else '' }}{{ day|date_ru }}</h2>
+      <a class="button button-secondary" href="/journal?day={{ next_day }}" aria-label="Следующий день">→</a>
+    </div>
+    <div class="stat-pair"><div><strong>{{ pages }}</strong><span>страниц</span></div><div><strong>{{ minutes }}</strong><span>минут чтения</span></div></div>
+  </section>
+  {% if entries %}
+    <div class="grid gap-4 md:grid-cols-2 mt-5">
+      <section class="panel log-panel">
+        <div class="log-heading"><h3 class="inline-flex items-center gap-2"><span class="ui-icon icon-books" aria-hidden="true"></span>По книгам</h3></div>
+        <ul class="log-list">
+          {% for item in entries %}
+            <li><a class="log-line" href="/books/{{ item.id }}?day={{ day }}"><span>{{ item.title }}</span><span>{{ item.pages }} стр. · {{ item.minutes|duration }}</span></a></li>
+          {% endfor %}
+        </ul>
+      </section>
+      <section class="panel log-panel">
+        <div class="log-heading"><h3 class="inline-flex items-center gap-2"><span class="ui-icon icon-clock" aria-hidden="true"></span>Сеансы</h3></div>
+        {% if sessions %}
+          <ul class="log-list">
+            {% for item in sessions %}
+              <li><a class="log-line" href="/books/{{ item.book_id }}?day={{ day }}"><span><strong>{{ interval(item) }}</strong><small class="muted block">{{ item.title }}</small></span><span>{{ item.pages }} стр.</span></a></li>
+            {% endfor %}
+          </ul>
+        {% else %}<p class="muted px-4 pb-4">За этот день внесён только общий итог.</p>{% endif %}
+      </section>
+    </div>
+  {% else %}
+    <section class="panel empty-state mt-5"><h2>На эту дату записей пока нет</h2><a href="/" class="button button-secondary">Выбрать книгу</a></section>
+  {% endif %}
+{% endblock %}
