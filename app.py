@@ -199,6 +199,27 @@ def hours(start: str, end: str) -> int:
         raise ValueError('Укажи разные значения времени начала и окончания.') from error
 
 
+def week_totals(db, first_day: date):
+    last_day = first_day + timedelta(days=6)
+    return {row['day']: row for row in db.execute(
+        '''SELECT day, SUM(pages) AS pages, SUM(minutes) AS minutes
+           FROM daily_reading WHERE day BETWEEN ? AND ? GROUP BY day''',
+        (first_day.isoformat(), last_day.isoformat()),
+    )}
+
+
+def week_chart(first_day: date, totals):
+    peak = max((row['pages'] for row in totals.values()), default=0)
+    chart = []
+    for offset in range(7):
+        day = first_day + timedelta(days=offset)
+        item = totals.get(day.isoformat())
+        pages = item['pages'] if item else 0
+        chart.append({'day': day, 'label': WEEKDAYS[day.weekday()], 'pages': pages,
+                      'logged': bool(item), 'height': 100 * pages / peak if peak else 0})
+    return chart
+
+
 def timer_view(timer):
     started = datetime.fromisoformat(timer['started_at'])
     ended = datetime.fromisoformat(timer['stopped_at']) if timer['stopped_at'] else datetime.now(UTC)
@@ -249,19 +270,8 @@ def dashboard(request: Request, q: str = '', page: int = 1, status: str = ''):
         db.execute('BEGIN')
         books, count, current_page, page_count = DB.books_page(db, query, page, status_filter)
         overview = not query and not status_filter and current_page == 1
-        week = {row['day']: row for row in db.execute(
-            '''SELECT day, SUM(pages) AS pages, SUM(minutes) AS minutes
-               FROM daily_reading WHERE day BETWEEN ? AND ? GROUP BY day''',
-            (first_day.isoformat(), now.isoformat()),
-        )} if overview else {}
-    chart = []
-    peak = max((row['pages'] for row in week.values()), default=0)
-    for offset in range(7):
-        day = first_day + timedelta(days=offset)
-        item = week.get(day.isoformat())
-        pages = item['pages'] if item else 0
-        chart.append({'day': day, 'label': WEEKDAYS[day.weekday()], 'pages': pages,
-                      'logged': bool(item), 'height': 100 * pages / peak if peak else 0})
+        week = week_totals(db, first_day) if overview else {}
+    chart = week_chart(first_day, week) if overview else []
     current = week.get(now.isoformat())
     return view(request, 'index', page='books', books=books, today=now, chart=chart,
                 pages=current['pages'] if current else 0, minutes=current['minutes'] if current else 0,
@@ -280,9 +290,12 @@ def journal(request: Request, day: str | None = None):
         selected = parse_day(day)
     except ValueError as error:
         raise HTTPException(400, str(error)) from error
+    now = today()
+    first_day = selected - timedelta(days=selected.weekday())
     with DB.connect() as db:
+        db.execute('BEGIN')
         entries = db.execute(
-            '''SELECT b.id, b.title, b.author, d.* FROM daily_reading d
+            '''SELECT b.id, b.title, b.author, b.cover IS NOT NULL AS has_cover, d.* FROM daily_reading d
                JOIN books b ON b.id = d.book_id WHERE day = ? ORDER BY b.title''',
             (selected.isoformat(),),
         ).fetchall()
@@ -291,7 +304,10 @@ def journal(request: Request, day: str | None = None):
                WHERE e.day = ? AND e.start_time IS NOT NULL ORDER BY e.start_time, e.id''',
             (selected.isoformat(),),
         ).fetchall()
-    return view(request, 'journal', page='journal', day=selected, today=today(), entries=entries, sessions=sessions,
+        week = week_totals(db, first_day)
+    return view(request, 'journal', page='journal', day=selected, today=now, entries=entries, sessions=sessions,
+                week=week_chart(first_day, week), week_pages=sum(row['pages'] for row in week.values()),
+                missing_time=any(not row['sessions'] for row in entries),
                 previous=selected - timedelta(days=1), next_day=selected + timedelta(days=1),
                 pages=sum(row['pages'] for row in entries), minutes=sum(row['minutes'] for row in entries))
 

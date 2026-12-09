@@ -36,7 +36,7 @@
       </div>
     </header>
   {% endif %}
-  <main id="main" {% if page %}class="shell main-content" data-app-page{% endif %}>
+  <main id="main" {% if page %}class="shell main-content" data-app-page="{{ page }}"{% endif %}>
     {% block content %}{% endblock %}
   </main>
   {% if page %}

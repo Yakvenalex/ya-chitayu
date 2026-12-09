@@ -93,7 +93,7 @@
         <ul class="log-list">
           {% for item in sessions %}
             <li>
-              <details {% if values.get('entry_id') == item.id|string %}open{% endif %}>
+              <details id="session-{{ item.id }}" {% if values.get('entry_id') == item.id|string %}open{% endif %}>
                 <summary><span>{{ interval(item) }}{% if item.page_after is not none %}<small class="muted block">{{ item.page_before }} → {{ item.page_after }} стр.</small>{% endif %}</span><span>{{ item.pages }} стр. · {{ item.minutes|duration }} <span class="chevron" aria-hidden="true">⌄</span></span></summary>
                 <form action="/books/{{ book.id }}/reading" method="post" class="session-edit">
                   <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="mode" value="session"><input type="hidden" name="entry_id" value="{{ item.id }}">

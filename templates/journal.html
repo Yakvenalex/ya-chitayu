@@ -1,38 +1,106 @@
 {% extends 'base.html' %}
-{% from 'macros.html' import date_picker, interval %}
+{% from 'macros.html' import cover, date_picker, interval %}
 {% block title %}Журнал · Я.Читаю{% endblock %}
 {% block content %}
-  <div class="page-heading"><h1>Журнал</h1>{{ date_picker('/journal', day) }}</div>
-  <section class="panel journal-day">
-    <div class="journal-nav">
-      <a class="button button-secondary" href="/journal?day={{ previous }}" aria-label="Предыдущий день">←</a>
-      <h2>{{ 'Сегодня, ' if day == today else '' }}{{ day|date_ru }}</h2>
-      <a class="button button-secondary" href="/journal?day={{ next_day }}" aria-label="Следующий день">→</a>
+  <div class="page-heading journal-heading">
+    <h1>Журнал</h1>
+    <div class="journal-date-tools">
+      {% if day != today %}<a class="button button-quiet" href="/journal">Сегодня</a>{% endif %}
+      {{ date_picker('/journal', day) }}
     </div>
-    <div class="stat-pair"><div><strong>{{ pages }}</strong><span>страниц</span></div><div><strong>{{ minutes }}</strong><span>минут чтения</span></div></div>
-  </section>
+  </div>
+
+  <div class="journal-overview">
+    <section class="panel journal-day" aria-labelledby="journal-day-heading">
+      <div class="journal-card-top">
+        <div class="min-w-0">
+          <p class="eyebrow">Итог дня</p>
+          <h2 id="journal-day-heading">{% if day == today %}Сегодня, {% endif %}<time datetime="{{ day.isoformat() }}">{{ day|date_ru }}</time></h2>
+        </div>
+        <nav class="journal-nav" aria-label="Переключение дня">
+          <a class="button button-secondary" href="/journal?day={{ previous }}" aria-label="Предыдущий день">←</a>
+          <a class="button button-secondary" href="/journal?day={{ next_day }}" aria-label="Следующий день">→</a>
+        </nav>
+      </div>
+      <dl class="journal-stats">
+        <div class="journal-stat"><dt>Страницы</dt><dd>{{ pages }}</dd></div>
+        <div class="journal-stat">
+          <dt>Время чтения</dt>
+          {% if sessions %}<dd class="journal-stat-time">{{ minutes|duration }}</dd>
+          {% else %}<dd class="journal-stat-missing"><span aria-hidden="true">—</span><small>Не записано</small></dd>{% endif %}
+        </div>
+        <div class="journal-stat"><dt>Сеансы</dt><dd>{{ sessions|length }}</dd></div>
+      </dl>
+      {% if sessions and missing_time %}<p class="journal-note">Время посчитано по записанным сеансам. Для некоторых книг внесены только страницы.</p>{% endif %}
+    </section>
+
+    <section class="panel journal-week" aria-labelledby="journal-week-heading">
+      <div class="journal-week-top">
+        <div>
+          <h2 id="journal-week-heading">Неделя</h2>
+          <p class="muted text-sm">{% if week[0].day.month == week[-1].day.month %}{{ week[0].day.day }}–{{ week[-1].day|date_ru }}{% else %}{{ week[0].day|date_ru }} — {{ week[-1].day|date_ru }}{% endif %}</p>
+        </div>
+        <span class="journal-week-total">{{ week_pages }} стр.</span>
+      </div>
+      <nav class="journal-week-grid" aria-label="Дни недели">
+        {% for point in week %}
+          <a class="journal-week-day{% if point.logged %} has-reading{% endif %}" href="/journal?day={{ point.day }}"
+             aria-label="{{ point.day|date_ru }}{% if point.logged %}, {{ point.pages }} стр.{% else %}, без записей{% endif %}"
+             {% if point.day == day %}aria-current="date"{% endif %}>
+            <span class="journal-week-label">{{ point.label }}</span>
+            <time datetime="{{ point.day.isoformat() }}">{{ point.day.day }}</time>
+            <span class="journal-week-meter" aria-hidden="true"><span style="height:{{ point.height|round(2) }}%"></span></span>
+            <span class="journal-week-pages">{{ point.pages if point.logged else '–' }}</span>
+          </a>
+        {% endfor %}
+      </nav>
+    </section>
+  </div>
+
   {% if entries %}
-    <div class="grid gap-4 md:grid-cols-2 mt-5">
-      <section class="panel log-panel">
-        <div class="log-heading"><h3 class="inline-flex items-center gap-2"><span class="ui-icon icon-books" aria-hidden="true"></span>По книгам</h3></div>
-        <ul class="log-list">
+    <div class="journal-details">
+      <section class="panel journal-list-panel" aria-labelledby="journal-books-heading">
+        <div class="journal-list-heading">
+          <h2 id="journal-books-heading"><span class="tile-icon"><span class="ui-icon icon-books" aria-hidden="true"></span></span>По книгам</h2>
+          <span class="muted text-sm">{{ entries|length|book_count }}</span>
+        </div>
+        <ul class="journal-book-list">
           {% for item in entries %}
-            <li><a class="log-line" href="/books/{{ item.id }}?day={{ day }}"><span>{{ item.title }}</span><span>{{ item.pages }} стр. · {{ item.minutes|duration }}</span></a></li>
+            <li><a class="journal-book-row" href="/books/{{ item.id }}?day={{ day }}">
+              <div aria-hidden="true">{{ cover(item, 'journal-cover') }}</div>
+              <div class="journal-row-copy">
+                <strong>{{ item.title }}</strong><span>{{ item.author }}</span>
+                {% if item.manual_pages is not none %}<small class="journal-entry-tag">Итог вручную</small>{% endif %}
+              </div>
+              <div class="journal-row-metrics"><strong>{{ item.pages }} стр.</strong><span>{{ item.minutes|duration if item.sessions else 'Время не записано' }}</span></div>
+            </a></li>
           {% endfor %}
         </ul>
       </section>
-      <section class="panel log-panel">
-        <div class="log-heading"><h3 class="inline-flex items-center gap-2"><span class="ui-icon icon-clock" aria-hidden="true"></span>Сеансы</h3></div>
+      <section class="panel journal-list-panel" aria-labelledby="journal-sessions-heading">
+        <div class="journal-list-heading"><h2 id="journal-sessions-heading"><span class="tile-icon"><span class="ui-icon icon-clock" aria-hidden="true"></span></span>Сеансы</h2></div>
         {% if sessions %}
-          <ul class="log-list">
+          <ol class="journal-timeline">
             {% for item in sessions %}
-              <li><a class="log-line" href="/books/{{ item.book_id }}?day={{ day }}"><span><strong>{{ interval(item) }}</strong><small class="muted block">{{ item.title }}</small></span><span>{{ item.pages }} стр.</span></a></li>
+              <li><a class="journal-session-row" href="/books/{{ item.book_id }}?day={{ day }}#session-{{ item.id }}">
+                <div class="journal-row-copy">
+                  <strong class="tabular-nums">{{ interval(item) }}</strong><span>{{ item.title }}</span>
+                  {% if item.page_after is not none %}<small>{{ item.page_before }} → {{ item.page_after }} стр.</small>{% endif %}
+                </div>
+                <div class="journal-row-metrics"><strong>{{ item.pages }} стр.</strong><span>{{ item.minutes|duration }}</span></div>
+              </a></li>
             {% endfor %}
-          </ul>
-        {% else %}<p class="muted px-4 pb-4">За этот день внесён только общий итог.</p>{% endif %}
+          </ol>
+        {% else %}
+          <div class="journal-list-empty"><h3>Сеансы не записаны</h3><p>Для этого дня внесены только страницы. Время появится, когда добавишь сеанс в карточке книги.</p></div>
+        {% endif %}
       </section>
     </div>
   {% else %}
-    <section class="panel empty-state mt-5"><h2>На эту дату записей пока нет</h2><a href="/" class="button button-secondary">Выбрать книгу</a></section>
+    <section class="panel journal-empty-day">
+      <span class="tile-icon"><span class="ui-icon icon-calendar" aria-hidden="true"></span></span>
+      <div><h2>На эту дату записей пока нет</h2><p class="muted text-sm">Сеанс можно записать в карточке книги.</p></div>
+      <a href="/#shelf" class="button button-secondary">Выбрать книгу</a>
+    </section>
   {% endif %}
 {% endblock %}
