@@ -11,13 +11,15 @@ import os
 
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import RedirectResponse, Response
+from fastapi.responses import FileResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from PIL import Image, ImageOps
+from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 from starlette.middleware.sessions import SessionMiddleware
 
+import music
 from storage import BOOKS_PER_PAGE, Storage
 
 ROOT = Path(__file__).resolve().parent
@@ -383,6 +385,60 @@ def cover(request: Request, book_id: int):
     if not item or item['cover'] is None:
         raise HTTPException(404)
     return Response(item['cover'], media_type='image/webp', headers={'Cache-Control': 'private, no-cache'})
+
+
+@app.get('/music/tracks')
+def music_tracks(request: Request):
+    if not request.session.get('authenticated'):
+        raise HTTPException(401, 'Войди в журнал, чтобы открыть плейлист.')
+    with DB.connect() as db:
+        tracks = db.execute('SELECT id, title FROM music_tracks ORDER BY id').fetchall()
+    return {'tracks': [dict(track) for track in tracks]}
+
+
+@app.post('/music/tracks', status_code=204)
+async def upload_music(request: Request):
+    if not request.session.get('authenticated'):
+        raise HTTPException(401, 'Войди в журнал, чтобы загрузить музыку.')
+    async with request.form(max_files=music.MAX_TRACKS + 1, max_fields=2) as form:
+        check_csrf(request, form)
+        tracks = [music.TrackInput(file.filename, file.file, file.size or 0) for file in form.getlist('tracks')
+                  if isinstance(file, UploadFile) and file.filename]
+        playlist = form.get('playlist')
+        try:
+            await run_in_threadpool(music.add_tracks, DB, tracks,
+                                    playlist.file if isinstance(playlist, UploadFile) and playlist.filename else None)
+        except ValueError as error:
+            raise HTTPException(400, str(error)) from error
+        except OSError as error:
+            raise HTTPException(500, 'Не удалось записать музыку на диск.') from error
+    return Response(status_code=204)
+
+
+@app.get('/music/tracks/{track_id}/audio')
+def track_audio(request: Request, track_id: int):
+    if not request.session.get('authenticated'):
+        raise HTTPException(404)
+    with DB.connect() as db:
+        track = db.execute('SELECT stored_name, media_type FROM music_tracks WHERE id = ?', (track_id,)).fetchone()
+    path = music.track_dir(DB) / track['stored_name'] if track else None
+    if path is None or not path.is_file():
+        raise HTTPException(404, 'Трек не найден.')
+    return FileResponse(path, media_type=track['media_type'],
+                        headers={'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff'})
+
+
+@app.post('/music/tracks/{track_id}/remove', status_code=204)
+async def remove_track(request: Request, track_id: int):
+    if not request.session.get('authenticated'):
+        raise HTTPException(401, 'Войди в журнал, чтобы изменить плейлист.')
+    async with request.form(max_files=0, max_fields=1) as form:
+        check_csrf(request, form)
+    with DB.connect() as db:
+        removed = db.execute('DELETE FROM music_tracks WHERE id = ? RETURNING stored_name', (track_id,)).fetchone()
+    if removed:
+        (music.track_dir(DB) / removed['stored_name']).unlink(missing_ok=True)
+    return Response(status_code=204)
 
 
 def book_page(request: Request, book_id: int, day: date, *, error=None, values=None,

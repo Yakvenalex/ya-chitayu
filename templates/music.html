@@ -1,0 +1,54 @@
+<aside class="music-dock" id="music-player" aria-label="Музыкальный плеер" data-csrf="{{ csrf }}" hidden>
+  <audio preload="metadata" hidden></audio>
+  <section class="music-panel" id="music-panel" aria-labelledby="music-heading" hidden>
+    <div class="music-heading">
+      <h2 id="music-heading">Музыка для чтения</h2>
+      <button class="music-icon-button" type="button" data-music-close aria-label="Свернуть плеер" title="Свернуть плеер">×</button>
+    </div>
+    <div class="music-deck" data-music-deck hidden>
+      <div class="music-track-card">
+        <span class="music-artwork" aria-hidden="true"><span class="music-record"></span></span>
+        <p class="music-current" data-music-title></p>
+      </div>
+      <div class="music-timeline">
+        <input class="music-range" type="range" min="0" max="0" step="any" value="0" aria-label="Позиция трека" data-music-seek disabled>
+        <div class="music-times" aria-hidden="true"><span data-music-elapsed>0:00</span><span data-music-duration>0:00</span></div>
+      </div>
+      <div class="music-transport">
+        <button class="music-icon-button" type="button" data-music-previous aria-label="Предыдущий трек" title="Предыдущий трек" disabled><span class="music-skip music-skip-back" aria-hidden="true"></span></button>
+        <button class="music-main-play" type="button" data-music-play aria-label="Воспроизвести" title="Воспроизвести"><span class="music-play-icon" aria-hidden="true"></span></button>
+        <button class="music-icon-button" type="button" data-music-next aria-label="Следующий трек" title="Следующий трек" disabled><span class="music-skip" aria-hidden="true"></span></button>
+      </div>
+      <div class="music-volume">
+        <button class="music-icon-button" type="button" data-music-mute aria-label="Выключить звук" title="Выключить звук"><span class="music-speaker" aria-hidden="true"></span></button>
+        <input class="music-range" type="range" min="0" max="100" step="1" value="100" aria-label="Громкость" data-music-volume>
+      </div>
+    </div>
+    <div class="music-queue">
+      <div class="music-heading">
+        <h3>Плейлист</h3>
+        <button class="music-add-button" type="button" aria-controls="music-upload" aria-expanded="false" data-music-add><span aria-hidden="true">＋</span> Добавить треки</button>
+      </div>
+      <ol class="music-tracks" aria-label="Плейлист" data-music-tracks></ol>
+      <p class="muted text-sm" data-music-empty hidden>Добавь аудиофайлы, чтобы собрать плейлист.</p>
+      <form class="music-upload" id="music-upload" action="/music/tracks" method="post" enctype="multipart/form-data" hidden>
+        <input type="hidden" name="csrf" value="{{ csrf }}">
+        <label>Аудиофайлы<input type="file" name="tracks" accept=".mp3,.m4a,.aac,.flac,.ogg,.opus,.wav" multiple required></label>
+        <details>
+          <summary><span>Импорт порядка из M3U</span><span class="chevron" aria-hidden="true">⌄</span></summary>
+          <label>Файл плейлиста<input type="file" name="playlist" accept=".m3u,.m3u8" aria-describedby="music-playlist-hint"></label>
+          <p class="muted mt-1 text-xs" id="music-playlist-hint">Выбери M3U вместе с аудиофайлами из него.</p>
+        </details>
+        <button class="button button-primary justify-self-start" type="submit">Добавить в плейлист</button>
+      </form>
+      <p class="muted text-sm" role="status" data-music-status hidden></p>
+    </div>
+  </section>
+  <div class="music-launcher" data-music-launcher>
+    <button class="music-mini-toggle" type="button" aria-label="Музыка" aria-controls="music-panel" aria-expanded="false" data-music-toggle>
+      <span class="music-mini-art" aria-hidden="true">♫</span>
+      <span class="music-mini-text"><span class="music-mini-label" data-music-label>Музыка</span><span class="music-mini-title" data-music-mini-title hidden></span></span>
+    </button>
+    <button class="music-icon-button music-quick" type="button" data-music-play aria-label="Воспроизвести" title="Воспроизвести" hidden><span class="music-play-icon" aria-hidden="true"></span></button>
+  </div>
+</aside>

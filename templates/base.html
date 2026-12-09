@@ -17,11 +17,15 @@
   <title>{% block title %}Я.Читаю{% endblock %}</title>
   <link rel="stylesheet" href="/static/app.css">
   <script src="/static/app.js" defer></script>
+  {% if page %}
+    <script src="/static/navigation.js" defer></script>
+    <script src="/static/music.js" defer></script>
+  {% endif %}
 </head>
 <body class="min-h-svh antialiased">
   <a class="skip" href="#main">К содержанию</a>
   {% if page %}
-    <header class="topbar">
+    <header class="topbar" data-app-header>
       <div class="shell topbar-inner">
         <a href="/" class="brand"><span class="brand-mark" aria-hidden="true"></span>Я.Читаю</a>
         <nav class="main-nav nav-control" aria-label="Основное меню">{{ tabs() }}</nav>
@@ -32,9 +36,12 @@
       </div>
     </header>
   {% endif %}
-  <main id="main" {% if page %}class="shell main-content"{% endif %}>
+  <main id="main" {% if page %}class="shell main-content" data-app-page{% endif %}>
     {% block content %}{% endblock %}
   </main>
-  {% if page %}<nav class="bottom-nav nav-control" aria-label="Основное меню">{{ tabs() }}</nav>{% endif %}
+  {% if page %}
+    <nav class="bottom-nav nav-control" aria-label="Основное меню" data-app-footer>{{ tabs() }}</nav>
+    {% include 'music.html' %}
+  {% endif %}
 </body>
 </html>

@@ -53,6 +53,13 @@ CREATE TABLE IF NOT EXISTS reading_timer (
     device_page_before INTEGER CHECK (device_page_before BETWEEN 0 AND device_page_count)
 );
 
+CREATE TABLE IF NOT EXISTS music_tracks (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    stored_name TEXT NOT NULL UNIQUE,
+    media_type TEXT NOT NULL
+);
+
 CREATE VIEW IF NOT EXISTS daily_reading AS
 SELECT book_id, day,
     COALESCE(MAX(pages) FILTER (WHERE start_time IS NULL), SUM(pages)) AS pages,

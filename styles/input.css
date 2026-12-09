@@ -124,6 +124,68 @@
   .main-nav a[aria-current] { @apply bg-surface shadow-panel; }
   .bottom-nav a { @apply min-h-11; }
 
+  .music-dock { @apply fixed top-1/2 left-0 z-50 -translate-y-1/2; left: env(safe-area-inset-left, 0px); }
+  .music-launcher { @apply flex flex-col items-center gap-1 rounded-r-2xl border border-l-0 border-line bg-surface/95 p-1 shadow-float backdrop-blur-xl; }
+  .music-mini-toggle { @apply relative grid size-11 place-items-center rounded-xl; }
+  .music-mini-art { @apply grid size-8 place-items-center rounded-[10px] bg-tint text-lg font-bold text-accent; }
+  .music-mini-toggle:hover .music-mini-art, .music-mini-toggle:focus-visible .music-mini-art { @apply bg-action text-white; }
+  .music-mini-text { @apply pointer-events-none absolute top-1/2 left-[calc(100%+.65rem)] hidden w-max max-w-[min(15rem,calc(100vw-5rem))] -translate-y-1/2 gap-0.5 rounded-xl border border-line bg-surface px-3 py-2 text-left shadow-panel; }
+  .music-mini-toggle:focus-visible .music-mini-text { @apply grid; }
+  @media (hover: hover) { .music-mini-toggle:hover .music-mini-text { @apply grid; } }
+  .music-mini-label { @apply text-xs font-semibold text-muted; }
+  .music-mini-title { @apply truncate text-sm font-semibold text-ink; }
+
+  .music-panel { @apply ml-2 flex max-h-[min(82dvh,35rem)] w-[min(24rem,calc(100vw-1rem))] flex-col gap-3 overflow-y-auto overscroll-contain rounded-[24px] border border-line bg-surface p-3.5 shadow-float sm:ml-3 sm:p-4; }
+  .music-panel > * { @apply shrink-0; }
+  .music-heading { @apply flex items-center justify-between gap-2; }
+  .music-heading h2 { @apply text-lg sm:text-xl; }
+  .music-heading h3 { @apply text-base; }
+  .music-icon-button { @apply grid size-10 shrink-0 place-items-center rounded-xl text-lg leading-none font-semibold text-muted transition-colors disabled:cursor-default disabled:opacity-35; }
+  .music-icon-button:not(:disabled):hover { @apply bg-tint text-accent; }
+  .music-quick { @apply size-11 text-accent; }
+
+  .music-deck { @apply grid gap-2 rounded-[19px] border border-line p-3; background: linear-gradient(155deg, var(--ui-tint), var(--ui-subtle) 70%); }
+  .music-track-card { @apply flex min-w-0 items-center gap-3; }
+  .music-artwork { @apply relative grid size-14 shrink-0 place-items-center overflow-hidden rounded-2xl shadow-panel; background: radial-gradient(circle at 19% 14%, #b3b9ff, transparent 65%), linear-gradient(145deg, #747ee9, #4650ad); }
+  .music-record { @apply relative grid size-9 place-items-center rounded-full; background: repeating-radial-gradient(circle, #2b316f 0 2px, #515ba0 2px 3px); box-shadow: 0 2px 6px #1b214a66; }
+  .music-record::after { content: ''; @apply size-3 rounded-full border-2 border-[#929cf8] bg-[#353b80]; }
+  .music-current { @apply line-clamp-2 min-w-0 break-words text-lg leading-tight font-bold tracking-tight text-ink; }
+  .music-timeline { @apply pt-1; }
+  .music-times { @apply -mt-0.5 flex justify-between text-xs font-medium text-muted tabular-nums; }
+  .music-transport { @apply flex items-center justify-center gap-3; }
+  .music-main-play { @apply grid size-12 place-items-center rounded-full bg-action text-white shadow-panel transition-colors hover:bg-accent hover:text-surface; }
+  .music-play-icon, .music-skip { @apply relative inline-block size-4; }
+  .music-play-icon::before, .music-skip::before { content: ''; @apply absolute inset-y-[2px] left-[4px] w-[10px] bg-current; clip-path: polygon(0 0, 100% 50%, 0 100%); }
+  .music-main-play .music-play-icon { @apply scale-125; }
+  [data-music-play][data-playing] .music-play-icon::before { @apply inset-y-0 left-[3px] w-[10px] border-x-[3px] border-current bg-transparent; clip-path: none; }
+  .music-skip::before { @apply left-[1px]; }
+  .music-skip::after { content: ''; @apply absolute inset-y-[2px] right-[1px] w-0.5 rounded-full bg-current; }
+  .music-skip-back { @apply -scale-x-100; }
+  .music-volume { @apply flex items-center gap-1 pr-2; }
+  .music-volume .music-icon-button { @apply size-8; }
+  .music-speaker { @apply relative inline-block size-4; }
+  .music-speaker::before { content: ''; @apply absolute inset-y-[2px] left-0 w-2.5 bg-current; clip-path: polygon(0 28%, 35% 28%, 85% 0, 85% 100%, 35% 72%, 0 72%); }
+  .music-speaker::after { content: ''; @apply absolute inset-y-[3px] right-0 w-1.5 rounded-r-full border-r-2 border-current; }
+  [data-music-mute][aria-pressed=true] .music-speaker::after { @apply inset-y-[7px] w-1.5 rotate-45 rounded-full border-0 bg-current; }
+  .music-range[type=range] { @apply block h-7 min-h-0 w-full cursor-pointer appearance-none rounded-full border-0 bg-transparent p-0 disabled:cursor-default; }
+  .music-range::-webkit-slider-runnable-track { height: 4px; border-radius: 99px; background: linear-gradient(to right, var(--ui-accent) var(--music-fill, 0%), var(--ui-line) var(--music-fill, 0%)); }
+  .music-range::-moz-range-track { height: 4px; border-radius: 99px; background: linear-gradient(to right, var(--ui-accent) var(--music-fill, 0%), var(--ui-line) var(--music-fill, 0%)); }
+  .music-range::-webkit-slider-thumb { appearance: none; width: 12px; height: 12px; margin-top: -4px; border: 0; border-radius: 99px; background: var(--ui-accent); }
+  .music-range::-moz-range-thumb { width: 12px; height: 12px; border: 0; border-radius: 99px; background: var(--ui-accent); }
+
+  .music-queue { @apply grid gap-2; }
+  .music-add-button { @apply inline-flex min-h-10 shrink-0 items-center gap-1 rounded-xl px-2.5 text-xs font-bold text-accent hover:bg-tint; }
+  .music-tracks { @apply grid max-h-40 gap-1 overflow-y-auto; }
+  .music-tracks:empty { @apply hidden; }
+  .music-tracks li { @apply grid grid-cols-[minmax(0,1fr)_auto] items-center gap-1 rounded-xl bg-subtle; }
+  .music-track-name { @apply flex min-h-11 min-w-0 items-center gap-2.5 rounded-xl px-2.5 text-left text-sm font-semibold text-ink hover:bg-tint; }
+  .music-track-name span:first-child { @apply w-5 shrink-0 text-center text-xs text-muted tabular-nums; }
+  .music-track-name span:last-child { @apply truncate; }
+  .music-track-name[aria-current] { @apply bg-tint text-accent; }
+  .music-track-name[aria-current] span:first-child { @apply text-accent; }
+  .music-upload { @apply grid gap-2 rounded-xl border border-line bg-subtle/50 p-2.5; }
+  .music-upload summary { @apply px-0 text-accent; }
+
   .ui-icon { @apply relative inline-block size-[17px] shrink-0 text-current; }
   .icon-books { @apply rounded-[3px] border-[1.5px] border-current; }
   .icon-books::after { content: ''; @apply absolute top-0 bottom-0 left-1/2 border-l border-current; }

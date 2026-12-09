@@ -5,6 +5,7 @@
 __pycache__/
 node_modules/
 data/
+music/
 *.sqlite
 *.sqlite3
 *.sqlite-wal
