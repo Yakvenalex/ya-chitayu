@@ -1,0 +1,59 @@
+{% extends 'base.html' %}
+{% from 'macros.html' import interval %}
+{% block title %}Заметки · Я.Читаю{% endblock %}
+{% block content %}
+  <div class="page-heading">
+    <h1>Заметки</h1>
+    <a class="button button-primary" href="/notes/new{% if session %}?session_id={{ session.id }}{% elif book_id %}?book_id={{ book_id }}{% endif %}"><span aria-hidden="true">＋</span> Новая заметка</a>
+  </div>
+
+  {% if session %}
+    <div class="panel notes-context">
+      <div><p class="eyebrow">Сеанс чтения</p><p><strong>{{ session.book_title }}</strong> · {{ session.day|date_ru }} · {{ interval(session) }}</p></div>
+      <a class="text-action" href="/notes?book={{ session.book_id }}">Все заметки книги</a>
+    </div>
+  {% endif %}
+
+  <form class="panel notebook-filters" action="/notes" method="get" role="search" aria-label="Поиск по заметкам">
+    {% if session %}
+      <input type="hidden" name="session_id" value="{{ session.id }}">
+    {% else %}
+      <label>Книга<select name="book">
+        <option value="">Все записи</option>
+        <option value="general" {% if book_filter == 'general' %}selected{% endif %}>Общие заметки</option>
+        {% for item in books %}<option value="{{ item.id }}" {% if book_filter == item.id|string %}selected{% endif %}>{{ item.title }} — {{ item.author }}</option>{% endfor %}
+      </select></label>
+    {% endif %}
+    <label>Поиск<input type="search" name="q" placeholder="Текст заметки или книга" value="{{ query }}" maxlength="240"></label>
+    <button class="button button-secondary" type="submit">Применить</button>
+  </form>
+
+  {% if notes %}
+    <div class="notebook-grid">
+      {% for item in notes %}
+        <article class="panel note-card" id="note-{{ item.id }}">
+          <div class="note-card-heading">
+            <span class="note-kind">{{ 'Цитата' if item.kind == 'quote' else 'Заметка' }}</span>
+            <time class="muted text-xs" datetime="{{ item.created_at }}">{{ item.created_at[:10]|date_ru }}</time>
+          </div>
+          {% if item.kind == 'quote' %}<blockquote class="note-body">{{ item.body }}</blockquote>
+          {% else %}<p class="note-body">{{ item.body }}</p>{% endif %}
+          <div class="note-card-footer">
+            <div class="note-context-links">
+              {% if item.book_id %}<a href="/books/{{ item.book_id }}{% if item.session_id %}?day={{ item.session_day }}#session-{{ item.session_id }}{% else %}#book-notes{% endif %}">{{ item.book_title }}</a>
+              {% else %}<span>Общая запись</span>{% endif %}
+              {% if item.session_id %}<span>Сеанс {{ item.session_day|date_ru }} · {{ interval(item) }}</span>{% endif %}
+            </div>
+            <a class="text-action" href="/notes/{{ item.id }}/edit">Редактировать</a>
+          </div>
+        </article>
+      {% endfor %}
+    </div>
+  {% else %}
+    <section class="panel empty-state mt-4">
+      <h2>{{ 'Ничего не найдено' if query else 'Здесь пока нет заметок' }}</h2>
+      {% if query %}<a class="text-action" href="/notes{% if session %}?session_id={{ session.id }}{% elif book_filter %}?book={{ book_filter }}{% endif %}">Сбросить поиск</a>
+      {% else %}<p>Запиши мысль из книги, цитату или просто место, к которому хочется вернуться.</p>{% endif %}
+    </section>
+  {% endif %}
+{% endblock %}

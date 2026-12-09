@@ -41,6 +41,19 @@ CREATE UNIQUE INDEX IF NOT EXISTS reading_day_totals
 CREATE INDEX IF NOT EXISTS reading_entries_day ON reading_entries (day, book_id);
 CREATE INDEX IF NOT EXISTS reading_entries_book_time ON reading_entries (book_id, day, start_time);
 
+CREATE TABLE IF NOT EXISTS notes (
+    id INTEGER PRIMARY KEY,
+    book_id INTEGER REFERENCES books(id) ON DELETE CASCADE,
+    session_id INTEGER REFERENCES reading_entries(id) ON DELETE SET NULL,
+    kind TEXT NOT NULL DEFAULT 'note' CHECK (kind IN ('note', 'quote')),
+    body TEXT NOT NULL CHECK (length(trim(body)) BETWEEN 1 AND 6000),
+    created_at TEXT NOT NULL,
+    CHECK (session_id IS NULL OR book_id IS NOT NULL)
+);
+
+CREATE INDEX IF NOT EXISTS notes_book ON notes (book_id, id);
+CREATE INDEX IF NOT EXISTS notes_session ON notes (session_id, id);
+
 CREATE TABLE IF NOT EXISTS reading_timer (
     id INTEGER PRIMARY KEY CHECK (id = 1),
     book_id INTEGER NOT NULL REFERENCES books(id) ON DELETE CASCADE,
@@ -94,6 +107,11 @@ LEFT JOIN reading_entries AS bookmark ON bookmark.id = (
 
 
 BOOKS_PER_PAGE = 12
+NOTE_ROWS = """
+SELECT n.*, b.title AS book_title, e.day AS session_day, e.start_time, e.end_time
+FROM notes AS n LEFT JOIN books AS b ON b.id = n.book_id
+LEFT JOIN reading_entries AS e ON e.id = n.session_id
+"""
 
 
 def search_text(value: str) -> str:
@@ -174,6 +192,27 @@ class Storage:
 
     def timer(self, db: sqlite3.Connection) -> sqlite3.Row | None:
         return db.execute('SELECT reading_timer.*, books.title FROM reading_timer JOIN books ON books.id = book_id').fetchone()
+
+    def notes(self, db: sqlite3.Connection, *, query: str = '', book_id: int | None = None,
+              session_id: int | None = None, general: bool = False, limit: int = -1) -> list[sqlite3.Row]:
+        conditions = []
+        params = []
+        if session_id is not None:
+            conditions.append('n.session_id = ?')
+            params.append(session_id)
+        elif general:
+            conditions.append('n.book_id IS NULL')
+        elif book_id is not None:
+            conditions.append('n.book_id = ?')
+            params.append(book_id)
+        if query:
+            conditions.append("instr(search_text(n.body || ' ' || COALESCE(b.title, '')), ?) > 0")
+            params.append(search_text(query))
+        where = ' WHERE ' + ' AND '.join(conditions) if conditions else ''
+        return db.execute(NOTE_ROWS + where + ' ORDER BY n.id DESC LIMIT ?', (*params, limit)).fetchall()
+
+    def note(self, db: sqlite3.Connection, note_id: int) -> sqlite3.Row | None:
+        return db.execute(NOTE_ROWS + ' WHERE n.id = ?', (note_id,)).fetchone()
 
     def page_before_session(
         self, db: sqlite3.Connection, book_id: int, day: str, start_time: str = '23:59', entry_id: int | None = None,

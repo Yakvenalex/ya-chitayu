@@ -1,0 +1,39 @@
+{% extends 'base.html' %}
+{% from 'macros.html' import interval %}
+{% block title %}{{ 'Редактировать заметку' if note else 'Новая заметка' }} · Я.Читаю{% endblock %}
+{% block content %}
+  <a class="text-action backlink" href="{{ back }}">← {{ 'К книге' if back.startswith('/books/') else 'К заметкам' }}</a>
+  <div class="page-heading"><h1>{{ 'Редактировать заметку' if note else 'Новая заметка' }}</h1></div>
+  <form class="panel form-stack note-editor" method="post" action="{{ action }}">
+    <input type="hidden" name="csrf" value="{{ csrf }}">
+    {% if error %}<p class="alert" role="alert">{{ error }}</p>{% endif %}
+    {% if session %}
+      <div class="notes-context">
+        <div><p class="eyebrow">Сеанс чтения</p><p><strong>{{ session.book_title }}</strong> · {{ session.day|date_ru }} · {{ interval(session) }}</p></div>
+      </div>
+    {% endif %}
+    <div class="note-editor-options{% if session %} is-session{% endif %}">
+      <label>Тип записи<select name="kind">
+        <option value="note" {% if values.kind == 'note' %}selected{% endif %}>Заметка</option>
+        <option value="quote" {% if values.kind == 'quote' %}selected{% endif %}>Цитата</option>
+      </select></label>
+      {% if not session %}
+        <label>Книга<select name="book_id">
+          <option value="">Общая запись</option>
+          {% for item in books %}<option value="{{ item.id }}" {% if values.book_id == item.id|string %}selected{% endif %}>{{ item.title }} — {{ item.author }}</option>{% endfor %}
+        </select></label>
+      {% endif %}
+    </div>
+    <label>Текст<textarea name="body" rows="6" maxlength="6000" placeholder="Остановился на второй главе…" required>{{ values.body }}</textarea></label>
+    <div class="flex flex-wrap items-center gap-2">
+      <button class="button button-primary" type="submit">Сохранить заметку</button>
+      <a class="button button-quiet" href="{{ back }}">Отмена</a>
+      {% if note %}<button class="text-action danger sm:ml-auto" form="delete-note" type="submit">Удалить заметку</button>{% endif %}
+    </div>
+  </form>
+  {% if note %}
+    <form id="delete-note" method="post" action="/notes/{{ note.id }}/remove{% if back.startswith('/books/') %}?source=book#{{ back.split('#', 1)[1] }}{% endif %}" data-confirm="Удалить эту заметку?" hidden>
+      <input type="hidden" name="csrf" value="{{ csrf }}">
+    </form>
+  {% endif %}
+{% endblock %}

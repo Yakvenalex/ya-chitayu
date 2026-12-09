@@ -5,7 +5,7 @@
     let rendered = window.location.pathname + window.location.search;
 
     function accepts(url) {
-        return url.origin === window.location.origin && /^\/(?:$|journal\/?$|books\/)/.test(url.pathname);
+        return url.origin === window.location.origin && /^\/(?:$|journal\/?$|books\/|notes(?:\/|$))/.test(url.pathname);
     }
 
     function showPosition(url, back) {

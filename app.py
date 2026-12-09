@@ -319,6 +319,119 @@ def get_book(db, book_id: int):
     return book
 
 
+def note_books(db):
+    return db.execute('SELECT id, title, author FROM books ORDER BY search_text(title), id').fetchall()
+
+
+def get_note(db, note_id: int):
+    note = DB.note(db, note_id)
+    if note is None:
+        raise HTTPException(404, 'Заметка не найдена.')
+    return note
+
+
+def note_session(db, session_id: int):
+    session = db.execute(
+        '''SELECT e.id, e.book_id, e.day, e.start_time, e.end_time, b.title AS book_title
+           FROM reading_entries e JOIN books b ON b.id = e.book_id
+           WHERE e.id = ? AND e.start_time IS NOT NULL''', (session_id,),
+    ).fetchone()
+    if session is None:
+        raise HTTPException(404, 'Сеанс не найден.')
+    return session
+
+
+def note_return(source: str, book_id: int | None, session) -> str:
+    if source == 'book' and book_id is not None:
+        path = f'/books/{book_id}'
+        return f"{path}?day={session['day']}#session-{session['id']}" if session else f'{path}#book-notes'
+    if session:
+        return f"/notes?session_id={session['id']}"
+    return f'/notes?book={book_id}' if book_id is not None else '/notes'
+
+
+@app.get('/notes')
+def notebook(request: Request, q: str = '', book: str = '', session_id: int | None = None):
+    if not request.session.get('authenticated'):
+        return redirect('/login')
+    query = q.strip()[:240]
+    with DB.connect() as db:
+        books = note_books(db)
+        session = note_session(db, session_id) if session_id is not None else None
+        book_id = session['book_id'] if session else next((item['id'] for item in books if str(item['id']) == book), None)
+        general = not session and book == 'general'
+        notes = DB.notes(db, query=query, book_id=book_id, session_id=session_id, general=general)
+    return view(request, 'notes', page='notes', query=query, book_filter='general' if general else str(book_id or ''),
+                books=books, book_id=book_id, session=session, notes=notes)
+
+
+@app.api_route('/notes/new', methods=['GET', 'POST'])
+@app.api_route('/notes/{note_id}/edit', methods=['GET', 'POST'])
+async def write_note(request: Request, note_id: int | None = None, book_id: int | None = None,
+                     session_id: int | None = None, source: str = ''):
+    if not request.session.get('authenticated'):
+        return redirect('/login')
+    submitted = request.method == 'POST'
+    if submitted:
+        async with request.form(max_files=0, max_fields=4) as form:
+            check_csrf(request, form)
+            values = {key: str(form.get(key, '')).strip() for key in ('body', 'kind', 'book_id')}
+    error = None
+    with DB.connect() as db:
+        if submitted:
+            db.execute('BEGIN IMMEDIATE')
+        note = get_note(db, note_id) if note_id is not None else None
+        books = note_books(db)
+        if note:
+            book_id, session_id = note['book_id'], note['session_id']
+        session = note_session(db, session_id) if session_id is not None else None
+        if session:
+            if book_id is not None and book_id != session['book_id']:
+                raise HTTPException(404, 'Сеанс этой книги не найден.')
+            book_id = session['book_id']
+        if not submitted:
+            values = {'body': note['body'] if note else '', 'kind': note['kind'] if note else 'note',
+                      'book_id': str(book_id or '')}
+        else:
+            chosen = book_id if session else next((item['id'] for item in books if str(item['id']) == values['book_id']), None)
+            if not 1 <= len(values['body']) <= 6000:
+                error = 'Введи текст заметки до 6000 символов.'
+            elif values['kind'] not in ('note', 'quote'):
+                error = 'Выбери заметку или цитату.'
+            elif not session and values['book_id'] and chosen is None:
+                error = 'Выбери книгу из списка.'
+            else:
+                fields = (chosen, values['kind'], values['body'])
+                if note:
+                    db.execute('UPDATE notes SET book_id = ?, kind = ?, body = ? WHERE id = ?', (*fields, note_id))
+                else:
+                    db.execute('''INSERT INTO notes (book_id, kind, body, session_id, created_at) VALUES (?, ?, ?, ?, ?)''',
+                               (*fields, session_id, datetime.now(ZONE).isoformat(timespec='seconds')))
+                return redirect(note_return(source, chosen, session))
+    action = f'/notes/{note_id}/edit' if note else '/notes/new'
+    params = {key: value for key, value in (('book_id', book_id), ('session_id', session_id), ('source', source)) if value}
+    back = note_return(source, book_id, session)
+    action += f'?{urlencode(params)}' if params else ''
+    if '#' in back:
+        action += '#' + back.split('#', 1)[1]
+    return view(request, 'note_form', page='notes', note=note, books=books, session=session, values=values, error=error,
+                action=action, back=back, status_code=400 if error else 200)
+
+
+@app.post('/notes/{note_id}/remove')
+async def remove_note(request: Request, note_id: int, source: str = ''):
+    if not request.session.get('authenticated'):
+        return redirect('/login')
+    async with request.form(max_files=0, max_fields=1) as form:
+        check_csrf(request, form)
+    with DB.connect() as db:
+        db.execute('BEGIN IMMEDIATE')
+        note = get_note(db, note_id)
+        session = note_session(db, note['session_id']) if note['session_id'] is not None else None
+        db.execute('DELETE FROM notes WHERE id = ?', (note_id,))
+    return redirect(note_return(source, note['book_id'], session))
+
+
 @app.get('/books/new')
 def new_book(request: Request):
     if not request.session.get('authenticated'):
@@ -464,16 +577,19 @@ def book_page(request: Request, book_id: int, day: date, *, error=None, values=N
         book = get_book(db, book_id)
         history = db.execute('SELECT * FROM daily_reading WHERE book_id = ? ORDER BY day DESC', (book_id,)).fetchall()
         sessions = db.execute(
-            '''SELECT * FROM reading_entries WHERE book_id = ? AND day = ? AND start_time IS NOT NULL
+            '''SELECT reading_entries.*, (SELECT COUNT(*) FROM notes WHERE session_id = reading_entries.id) AS note_count
+               FROM reading_entries WHERE book_id = ? AND day = ? AND start_time IS NOT NULL
                ORDER BY start_time, id''', (book_id, day.isoformat()),
         ).fetchall()
+        recent_notes = DB.notes(db, book_id=book_id, limit=3)
         summary = next((row for row in history if row['day'] == day.isoformat()), None)
         suggested_page = DB.page_before_session(db, book_id, day.isoformat())
         timer = DB.timer(db)
         now = datetime.now(ZONE)
         timer_start_page = None if timer else DB.page_before_session(db, book_id, now.date().isoformat(), now.strftime('%H:%M'))
     return view(request, 'book', page='books', book=book, day=day, today=today(), history=history,
-                sessions=sessions, summary=summary, error=error, values=values or {}, mode=mode, saved=saved,
+                sessions=sessions, recent_notes=recent_notes, summary=summary,
+                error=error, values=values or {}, mode=mode, saved=saved,
                 suggested_page=suggested_page, latest_session_time=sessions[-1]['start_time'] if sessions else '',
                 timer_start_page=timer_start_page,
                 timer=timer, timing=timer_view(timer) if timer and timer['book_id'] == book_id else None,

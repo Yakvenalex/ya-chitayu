@@ -17,7 +17,10 @@
         <span>{% if book.started_on %}Начал {{ book.started_on|date_ru }}{% else %}Ещё без записей{% endif %}</span>
       </div>
     </div>
-    <a class="button button-secondary book-edit" href="/books/{{ book.id }}/edit">Редактировать</a>
+    <div class="book-edit">
+      <a class="button button-secondary" href="/books/{{ book.id }}/edit">Редактировать</a>
+      <a class="button button-secondary" href="#book-notes"><span class="ui-icon icon-note" aria-hidden="true"></span>Заметки</a>
+    </div>
     {% if book.page_count %}{{ reading_progress(book) }}{% endif %}
     <form action="{{ status_action }}" method="post" class="book-status" id="reading-status" aria-label="Статус чтения">
       <input type="hidden" name="csrf" value="{{ csrf }}">
@@ -94,7 +97,10 @@
           {% for item in sessions %}
             <li>
               <details id="session-{{ item.id }}" {% if values.get('entry_id') == item.id|string %}open{% endif %}>
-                <summary><span>{{ interval(item) }}{% if item.page_after is not none %}<small class="muted block">{{ item.page_before }} → {{ item.page_after }} стр.</small>{% endif %}</span><span>{{ item.pages }} стр. · {{ item.minutes|duration }} <span class="chevron" aria-hidden="true">⌄</span></span></summary>
+                <summary>
+                  <span>{{ interval(item) }}{% if item.page_after is not none %}<small class="muted block">{{ item.page_before }} → {{ item.page_after }} стр.</small>{% endif %}</span>
+                  <span>{{ item.pages }} стр. · {{ item.minutes|duration }} <span class="chevron" aria-hidden="true">⌄</span>{% if item.note_count %}<small class="block text-right">Заметки ({{ item.note_count }})</small>{% endif %}</span>
+                </summary>
                 <form action="/books/{{ book.id }}/reading" method="post" class="session-edit">
                   <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="mode" value="session"><input type="hidden" name="entry_id" value="{{ item.id }}">
                   {% set restore = values.get('entry_id') == item.id|string %}
@@ -104,10 +110,14 @@
                   {{ session_pages(values if restore else item, saved_session=not restore, book_total=book.page_count) }}
                   <button class="button button-secondary self-end" type="submit">Обновить</button>
                 </form>
-                <form action="/books/{{ book.id }}/reading/remove" method="post" class="px-3 pb-3" data-confirm="Удалить этот сеанс?">
-                  <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="day" value="{{ item.day }}"><input type="hidden" name="entry_id" value="{{ item.id }}">
-                  <button class="text-action danger" type="submit">Удалить сеанс</button>
-                </form>
+                <div class="session-note-tools">
+                  <a class="text-action" href="/notes/new?book_id={{ book.id }}&amp;session_id={{ item.id }}&amp;source=book">＋ Заметка к сеансу</a>
+                  {% if item.note_count %}<a class="text-action" href="/notes?session_id={{ item.id }}">Заметки ({{ item.note_count }})</a>{% endif %}
+                  <form action="/books/{{ book.id }}/reading/remove" method="post" class="sm:ml-auto" data-confirm="Удалить этот сеанс?{% if item.note_count %} Заметки останутся у книги.{% endif %}">
+                    <input type="hidden" name="csrf" value="{{ csrf }}"><input type="hidden" name="day" value="{{ item.day }}"><input type="hidden" name="entry_id" value="{{ item.id }}">
+                    <button class="text-action danger" type="submit">Удалить сеанс</button>
+                  </form>
+                </div>
               </details>
             </li>
           {% endfor %}
@@ -115,6 +125,26 @@
       {% endif %}
     </section>
   {% endif %}
+  <section class="panel book-notes-panel" id="book-notes" aria-labelledby="book-notes-heading">
+    <div class="book-notes-heading">
+      <h2 id="book-notes-heading"><span class="tile-icon"><span class="ui-icon icon-note" aria-hidden="true"></span></span>Заметки к книге</h2>
+      <a class="button button-primary" href="/notes/new?book_id={{ book.id }}&amp;source=book">＋ Добавить</a>
+    </div>
+    {% if recent_notes %}
+      <ul class="book-note-previews">
+        {% for item in recent_notes %}
+          <li>
+            <a class="book-note-preview" href="/notes/{{ item.id }}/edit?source=book">
+              <span class="note-kind">{{ 'Цитата' if item.kind == 'quote' else 'Заметка' }}</span>
+              <p>{{ item.body }}</p>
+              <span class="muted text-xs">{% if item.session_id %}Сеанс {{ item.session_day|date_ru }} · {{ interval(item) }}{% else %}{{ item.created_at[:10]|date_ru }}{% endif %}</span>
+            </a>
+          </li>
+        {% endfor %}
+      </ul>
+      <a class="text-action" href="/notes?book={{ book.id }}">Все заметки книги →</a>
+    {% else %}<p class="muted text-sm">Здесь будут заметки и цитаты, связанные с этой книгой и её сеансами.</p>{% endif %}
+  </section>
   {% if history %}
     <section class="panel log-panel mt-5">
       <div class="log-heading"><h3>История чтения</h3></div>
