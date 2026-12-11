@@ -63,7 +63,16 @@ CREATE TABLE IF NOT EXISTS reading_timer (
     paused_seconds REAL NOT NULL DEFAULT 0 CHECK (paused_seconds >= 0),
     page_before INTEGER NOT NULL CHECK (page_before >= 0),
     device_page_count INTEGER CHECK (device_page_count > 0),
-    device_page_before INTEGER CHECK (device_page_before BETWEEN 0 AND device_page_count)
+    device_page_before INTEGER CHECK (device_page_before BETWEEN 0 AND device_page_count),
+    timer_id TEXT
+);
+
+CREATE TABLE IF NOT EXISTS api_receipts (
+    scope TEXT NOT NULL,
+    key TEXT NOT NULL,
+    fingerprint TEXT NOT NULL,
+    response TEXT NOT NULL,
+    PRIMARY KEY (scope, key)
 );
 
 CREATE TABLE IF NOT EXISTS music_tracks (
@@ -82,6 +91,19 @@ SELECT book_id, day,
 FROM reading_entries GROUP BY book_id, day;
 """
 
+BOOK_BOOKMARK = """
+LEFT JOIN reading_entries AS bookmark ON bookmark.id = (
+    SELECT id FROM reading_entries WHERE book_id = books.id AND page_after IS NOT NULL
+    ORDER BY day DESC, start_time DESC, id DESC LIMIT 1
+)
+"""
+
+BOOK_METADATA = """
+SELECT books.id, books.title, books.author, books.description, books.page_count, books.start_date,
+       books.reading_status, bookmark.page_after AS last_page
+FROM books
+""" + BOOK_BOOKMARK
+
 BOOK_SUMMARY = """
 SELECT books.id, books.title, books.author, books.description, books.page_count,
        books.reading_status,
@@ -99,11 +121,7 @@ SELECT books.id, books.title, books.author, books.description, books.page_count,
        COALESCE(books.start_date, MIN(daily_reading.day)) AS started_on,
        MAX(daily_reading.day) AS last_read
 FROM books LEFT JOIN daily_reading ON books.id = daily_reading.book_id
-LEFT JOIN reading_entries AS bookmark ON bookmark.id = (
-    SELECT id FROM reading_entries WHERE book_id = books.id AND page_after IS NOT NULL
-    ORDER BY day DESC, start_time DESC, id DESC LIMIT 1
-)
-"""
+""" + BOOK_BOOKMARK
 
 
 BOOKS_PER_PAGE = 12
@@ -155,6 +173,9 @@ class Storage:
                 db.execute('ALTER TABLE reading_entries ADD COLUMN page_before INTEGER CHECK (page_before >= 0)')
             if 'page_after' not in entries:
                 db.execute('ALTER TABLE reading_entries ADD COLUMN page_after INTEGER CHECK (page_after >= page_before)')
+            db.execute('''CREATE INDEX IF NOT EXISTS reading_entries_bookmark
+                          ON reading_entries (book_id, day DESC, start_time DESC, id DESC, page_after)
+                          WHERE page_after IS NOT NULL''')
             timer = {row['name'] for row in db.execute('PRAGMA table_info(reading_timer)')}
             if 'paused_at' not in timer:
                 db.execute('ALTER TABLE reading_timer ADD COLUMN paused_at TEXT')
@@ -164,9 +185,13 @@ class Storage:
                 db.execute('ALTER TABLE reading_timer ADD COLUMN device_page_count INTEGER CHECK (device_page_count > 0)')
             if 'device_page_before' not in timer:
                 db.execute('ALTER TABLE reading_timer ADD COLUMN device_page_before INTEGER CHECK (device_page_before BETWEEN 0 AND device_page_count)')
+            if 'timer_id' not in timer:
+                db.execute('ALTER TABLE reading_timer ADD COLUMN timer_id TEXT')
+            # The previous version can insert a timer without an ID during a rollback.
+            db.execute('UPDATE reading_timer SET timer_id = lower(hex(randomblob(16))) WHERE timer_id IS NULL')
 
     def books_page(
-        self, db: sqlite3.Connection, query: str, requested_page: int, status: str = '',
+        self, db: sqlite3.Connection, query: str, requested_page: int, status: str = '', *, summary: bool = True,
     ) -> tuple[list[sqlite3.Row], int, int, int]:
         normalized = search_text(query)
         terms = list(dict.fromkeys(re.findall(r'[^\W_]+', normalized))) or ([normalized] if normalized else [])
@@ -180,9 +205,15 @@ class Storage:
         count = db.execute('SELECT COUNT(*) FROM books' + where, params).fetchone()[0]
         page_count = max(1, (count + BOOKS_PER_PAGE - 1) // BOOKS_PER_PAGE)
         current = min(max(requested_page, 1), page_count)
+        if summary:
+            selection = BOOK_SUMMARY + where + ' GROUP BY books.id'
+            last_read = 'last_read'
+        else:
+            selection = BOOK_METADATA + where
+            last_read = '(SELECT MAX(day) FROM reading_entries WHERE book_id = books.id)'
         books = db.execute(
-            BOOK_SUMMARY + where + ''' GROUP BY books.id
-                ORDER BY (books.reading_status = 'reading') DESC, last_read DESC, books.id DESC LIMIT ? OFFSET ?''',
+            selection + f''' ORDER BY (books.reading_status = 'reading') DESC,
+                       {last_read} DESC, books.id DESC LIMIT ? OFFSET ?''',
             (*params, BOOKS_PER_PAGE, (current - 1) * BOOKS_PER_PAGE),
         ).fetchall()
         return books, count, current, page_count
@@ -190,8 +221,28 @@ class Storage:
     def book(self, db: sqlite3.Connection, book_id: int) -> sqlite3.Row | None:
         return db.execute(BOOK_SUMMARY + ' WHERE books.id = ? GROUP BY books.id', (book_id,)).fetchone()
 
+    def book_metadata(self, db: sqlite3.Connection, book_id: int) -> sqlite3.Row | None:
+        return db.execute(BOOK_METADATA + ' WHERE books.id = ?', (book_id,)).fetchone()
+
     def timer(self, db: sqlite3.Connection) -> sqlite3.Row | None:
-        return db.execute('SELECT reading_timer.*, books.title FROM reading_timer JOIN books ON books.id = book_id').fetchone()
+        return db.execute('''SELECT reading_timer.*, books.title, books.author
+                             FROM reading_timer JOIN books ON books.id = book_id''').fetchone()
+
+    def daily_for_day(self, db: sqlite3.Connection, day: str) -> list[sqlite3.Row]:
+        return db.execute(
+            '''SELECT b.id, b.title, b.author, b.cover IS NOT NULL AS has_cover, d.* FROM daily_reading d
+               JOIN books b ON b.id = d.book_id WHERE day = ? ORDER BY b.title, b.id''',
+            (day,),
+        ).fetchall()
+
+    def sessions_for_day(self, db: sqlite3.Connection, day: str, book_id: int | None = None) -> list[sqlite3.Row]:
+        query = '''SELECT e.*, b.title FROM reading_entries e JOIN books b ON b.id = e.book_id
+                   WHERE e.day = ? AND e.start_time IS NOT NULL'''
+        params = (day,)
+        if book_id is not None:
+            query += ' AND e.book_id = ?'
+            params += (book_id,)
+        return db.execute(query + ' ORDER BY e.start_time, e.id', params).fetchall()
 
     def notes(self, db: sqlite3.Connection, *, query: str = '', book_id: int | None = None,
               session_id: int | None = None, general: bool = False, limit: int = -1) -> list[sqlite3.Row]:

@@ -1,8 +1,7 @@
 from contextlib import asynccontextmanager
-from datetime import UTC, date, datetime, time, timedelta
+from datetime import UTC, date, datetime, timedelta
 from hmac import compare_digest
 from io import BytesIO
-from math import ceil
 from pathlib import Path
 from secrets import token_urlsafe
 from urllib.parse import urlencode
@@ -20,6 +19,8 @@ from starlette.datastructures import UploadFile
 from starlette.middleware.sessions import SessionMiddleware
 
 import music
+from http_api import APIAccess, PREFIX, make_api
+from reading import Reading, hours, timer_matches
 from storage import BOOKS_PER_PAGE, Storage
 
 ROOT = Path(__file__).resolve().parent
@@ -27,11 +28,13 @@ load_dotenv(ROOT / '.env')
 USERNAME = os.environ['TRACKER_USERNAME']
 PASSWORD = os.environ['TRACKER_PASSWORD']
 SECRET = os.environ['TRACKER_SESSION_SECRET']
+API_TOKEN = os.getenv('TRACKER_API_TOKEN', '')
 if not USERNAME or not PASSWORD or len(SECRET) < 32:
     raise RuntimeError('Заполни TRACKER_USERNAME, TRACKER_PASSWORD и TRACKER_SESSION_SECRET в .env.')
 
 ZONE = ZoneInfo(os.getenv('TRACKER_TIMEZONE', 'Europe/Moscow'))
 DB = Storage(ROOT / os.getenv('TRACKER_DB_PATH', 'data/reading.sqlite3'))
+reading = Reading(DB, ZONE, lambda: datetime.now(UTC))
 MAX_COVER_BYTES = 6 * 1024 * 1024
 MONTHS = ('января', 'февраля', 'марта', 'апреля', 'мая', 'июня', 'июля', 'августа', 'сентября', 'октября', 'ноября', 'декабря')
 WEEKDAYS = ('Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс')
@@ -50,12 +53,14 @@ app.add_middleware(
     max_age=60 * 60 * 24 * 30,
     https_only=os.getenv('TRACKER_SECURE_COOKIE', 'false').lower() == 'true',
 )
+app.add_middleware(APIAccess, get_token=lambda: API_TOKEN)
+app.mount(PREFIX, make_api(DB, reading))
 app.mount('/static', StaticFiles(directory=ROOT / 'static'), name='static')
 templates = Jinja2Templates(directory=ROOT / 'templates')
 
 
 def today() -> date:
-    return datetime.now(ZONE).date()
+    return reading.clock().astimezone(ZONE).date()
 
 
 def format_day(value: str | date) -> str:
@@ -150,55 +155,6 @@ def number(value: str, minimum: int, label: str) -> int:
         raise ValueError(f'{label} — укажи целое число от {minimum}.') from error
 
 
-def device_total(value: str, book_total: int | None) -> int | None:
-    if not value:
-        return None
-    if not book_total:
-        raise ValueError('Для пересчёта укажи «Всего страниц» в карточке книги.')
-    return number(value, 1, 'Страниц на устройстве')
-
-
-def scale_page(page: int, source_total: int, target_total: int) -> int:
-    return (page * target_total + source_total // 2) // source_total
-
-
-def device_page(value: int, total: int) -> int:
-    if value > total:
-        raise ValueError(f'На устройстве всего {total} стр. Проверь введённое число страниц.')
-    return value
-
-
-def session_range(before, after, previous, source_total, book_total, saved_device_page=None):
-    if source_total:
-        after = device_page(after, source_total)
-        previous = min(previous, book_total)
-        displayed_before = saved_device_page if saved_device_page is not None else scale_page(previous, book_total, source_total)
-        first = device_page(before, source_total) if before is not None else displayed_before
-    else:
-        first = before if before is not None else previous
-    if after < first:
-        raise ValueError(f'До сеанса была страница {first}. Укажи страницу остановки или поправь страницу до сеанса.')
-    if not source_total:
-        return first, after
-    canonical_before = scale_page(first, source_total, book_total) if before is not None else previous
-    canonical_after = scale_page(after, source_total, book_total) if after > first else canonical_before
-    return canonical_before, max(canonical_before, canonical_after)
-
-
-def hours(start: str, end: str) -> int:
-    try:
-        begin = time.fromisoformat(start)
-        finish = time.fromisoformat(end)
-        if any((begin.second, finish.second, begin.microsecond, finish.microsecond, begin.tzinfo, finish.tzinfo)):
-            raise ValueError
-        minutes = ((finish.hour - begin.hour) * 60 + finish.minute - begin.minute) % (24 * 60)
-        if not minutes:
-            raise ValueError
-        return minutes
-    except ValueError as error:
-        raise ValueError('Укажи разные значения времени начала и окончания.') from error
-
-
 def week_totals(db, first_day: date):
     last_day = first_day + timedelta(days=6)
     return {row['day']: row for row in db.execute(
@@ -218,16 +174,6 @@ def week_chart(first_day: date, totals):
         chart.append({'day': day, 'label': WEEKDAYS[day.weekday()], 'pages': pages,
                       'logged': bool(item), 'height': 100 * pages / peak if peak else 0})
     return chart
-
-
-def timer_view(timer):
-    started = datetime.fromisoformat(timer['started_at'])
-    ended = datetime.fromisoformat(timer['stopped_at']) if timer['stopped_at'] else datetime.now(UTC)
-    local_start, local_end = started.astimezone(ZONE), ended.astimezone(ZONE)
-    cutoff = datetime.fromisoformat(timer['paused_at']) if timer['paused_at'] else ended
-    elapsed = max(0, (cutoff - started).total_seconds() - timer['paused_seconds'])
-    return {'day': local_start.date(), 'start_time': local_start.strftime('%H:%M'),
-            'end_time': local_end.strftime('%H:%M'), 'seconds': int(elapsed), 'minutes': max(1, ceil(elapsed / 60))}
 
 
 @app.get('/login')
@@ -294,16 +240,8 @@ def journal(request: Request, day: str | None = None):
     first_day = selected - timedelta(days=selected.weekday())
     with DB.connect() as db:
         db.execute('BEGIN')
-        entries = db.execute(
-            '''SELECT b.id, b.title, b.author, b.cover IS NOT NULL AS has_cover, d.* FROM daily_reading d
-               JOIN books b ON b.id = d.book_id WHERE day = ? ORDER BY b.title''',
-            (selected.isoformat(),),
-        ).fetchall()
-        sessions = db.execute(
-            '''SELECT e.*, b.title FROM reading_entries e JOIN books b ON b.id = e.book_id
-               WHERE e.day = ? AND e.start_time IS NOT NULL ORDER BY e.start_time, e.id''',
-            (selected.isoformat(),),
-        ).fetchall()
+        entries = DB.daily_for_day(db, selected.isoformat())
+        sessions = DB.sessions_for_day(db, selected.isoformat())
         week = week_totals(db, first_day)
     return view(request, 'journal', page='journal', day=selected, today=now, entries=entries, sessions=sessions,
                 week=week_chart(first_day, week), week_pages=sum(row['pages'] for row in week.values()),
@@ -585,14 +523,14 @@ def book_page(request: Request, book_id: int, day: date, *, error=None, values=N
         summary = next((row for row in history if row['day'] == day.isoformat()), None)
         suggested_page = DB.page_before_session(db, book_id, day.isoformat())
         timer = DB.timer(db)
-        now = datetime.now(ZONE)
+        now = reading.clock().astimezone(ZONE)
         timer_start_page = None if timer else DB.page_before_session(db, book_id, now.date().isoformat(), now.strftime('%H:%M'))
     return view(request, 'book', page='books', book=book, day=day, today=today(), history=history,
                 sessions=sessions, recent_notes=recent_notes, summary=summary,
                 error=error, values=values or {}, mode=mode, saved=saved,
                 suggested_page=suggested_page, latest_session_time=sessions[-1]['start_time'] if sessions else '',
                 timer_start_page=timer_start_page,
-                timer=timer, timing=timer_view(timer) if timer and timer['book_id'] == book_id else None,
+                timer=timer, timing=reading.timing(timer) if timer and timer['book_id'] == book_id else None,
                 shelf_url=page_url(current_page, query, status_filter),
                 status_action=f'/books/{book_id}/status' + shelf_query(current_page, query, status_filter, day=day.isoformat()),
                 status_code=400 if error else 200)
@@ -639,45 +577,28 @@ async def update_timer(request: Request, book_id: int):
         token = str(form.get('timer_started_at', ''))
         page_before = str(form.get('page_before', '')).strip()
         device_count = str(form.get('device_page_count', '')).strip()
-    now = datetime.now(UTC)
-    day = now.astimezone(ZONE).date()
+    day = today()
     try:
         if action not in ('start', 'stop', 'discard', 'pause', 'resume'):
             raise HTTPException(400, 'Неизвестное действие с таймером.')
         with DB.connect() as db:
             db.execute('BEGIN IMMEDIATE')
-            book = get_book(db, book_id)
-            timer = DB.timer(db)
-            if timer and timer['book_id'] != book_id:
-                return redirect(f"/books/{timer['book_id']}#reading-timer")
-            if action == 'start' and not timer:
-                total = device_total(device_count, book['page_count'])
-                source_page = None
-                if page_before:
-                    page = number(page_before, 0, 'Страница до сеанса')
-                    if total:
-                        source_page = device_page(page, total)
-                        page = scale_page(source_page, total, book['page_count'])
-                else:
-                    page = DB.page_before_session(db, book_id, day.isoformat(), now.astimezone(ZONE).strftime('%H:%M'))
-                    if total:
-                        page = min(page, book['page_count'])
-                        source_page = scale_page(page, book['page_count'], total)
-                db.execute('''INSERT INTO reading_timer(id, book_id, started_at, page_before, device_page_count, device_page_before)
-                              VALUES (1, ?, ?, ?, ?, ?)''', (book_id, now.isoformat(), page, total, source_page))
-            if timer and token == timer['started_at']:
-                day = datetime.fromisoformat(timer['started_at']).astimezone(ZONE).date()
-                if action == 'discard':
-                    db.execute('DELETE FROM reading_timer WHERE id = 1')
-                elif not timer['stopped_at']:
-                    if action == 'stop':
-                        db.execute('UPDATE reading_timer SET stopped_at = ? WHERE id = 1', (now.isoformat(),))
-                    elif action == 'pause' and not timer['paused_at']:
-                        db.execute('UPDATE reading_timer SET paused_at = ? WHERE id = 1', (now.isoformat(),))
-                    elif action == 'resume' and timer['paused_at']:
-                        resumed = max(0, (now - datetime.fromisoformat(timer['paused_at'])).total_seconds())
-                        db.execute('UPDATE reading_timer SET paused_at = NULL, paused_seconds = paused_seconds + ? WHERE id = 1',
-                                   (resumed,))
+            get_book(db, book_id)
+            now = reading.clock()
+            day = now.astimezone(ZONE).date()
+            existing = DB.timer(db)
+            if existing and existing['book_id'] != book_id:
+                return redirect(f"/books/{existing['book_id']}#reading-timer")
+            before = total = None
+            if action == 'start' and existing is None:
+                before = number(page_before, 0, 'Страница до сеанса') if page_before else None
+                total = number(device_count, 1, 'Страниц на устройстве') if device_count else None
+            reading.change_timer(
+                db, existing, now, action=action, book_id=book_id, started_at=token if action != 'start' else None,
+                page_before=before, device_page_count=total,
+            )
+            if existing and timer_matches(existing, started_at=token):
+                day = reading.timing(existing, now)['day']
     except ValueError as error:
         return book_page(request, book_id, day, error=str(error), mode='timer-start',
                          values={'page_before': page_before, 'device_page_count': device_count})
@@ -742,46 +663,25 @@ async def record_reading(request: Request, book_id: int):
         with DB.connect() as db:
             db.execute('BEGIN IMMEDIATE')
             book = get_book(db, book_id)
-            total = device_total(values['device_page_count'], book['page_count']) if mode == 'session' else None
-            timer = None
-            if from_timer:
-                timer = DB.timer(db)
-                if not timer or timer['book_id'] != book_id or timer['started_at'] != values['timer_started_at'] or not timer['stopped_at']:
-                    raise ValueError('Этот таймер уже закрыт или ещё идёт. Проверь текущий сеанс.')
-                timing = timer_view(timer)
-                selected, minutes = timing['day'], timing['minutes']
-                values['start_time'], values['end_time'] = timing['start_time'], timing['end_time']
-            if page_after is not None:
-                previous = timer['page_before'] if timer else 0
-                if not timer and page_before is None:
-                    previous = DB.page_before_session(db, book_id, selected.isoformat(), values['start_time'], entry_id)
-                device_before = timer['device_page_before'] if timer and total == timer['device_page_count'] else None
-                page_before, page_after = session_range(
-                    page_before, page_after, previous, total, book['page_count'], device_before,
-                    )
-                pages = page_after - page_before
-            elif total:
-                pages = scale_page(device_page(pages, total), total, book['page_count'])
             if mode == 'total':
                 DB.save_daily_total(db, book_id, selected.isoformat(), pages)
             else:
-                session = (selected.isoformat(), pages, values['start_time'], values['end_time'], minutes, page_before, page_after)
-                if entry_id is None:
-                    db.execute(
-                        '''INSERT INTO reading_entries (day, pages, start_time, end_time, minutes, page_before, page_after, book_id)
-                           VALUES (?, ?, ?, ?, ?, ?, ?, ?)''',
-                        (*session, book_id),
-                    )
-                else:
-                    result = db.execute(
-                        '''UPDATE reading_entries SET day = ?, pages = ?, start_time = ?, end_time = ?, minutes = ?,
-                           page_before = ?, page_after = ? WHERE id = ? AND book_id = ? AND start_time IS NOT NULL''',
-                        (*session, entry_id, book_id),
-                    )
-                    if not result.rowcount:
-                        raise HTTPException(404, 'Сеанс не найден.')
+                timer = None
+                total = number(values['device_page_count'], 1, 'Страниц на устройстве') if values['device_page_count'] else None
                 if from_timer:
-                    db.execute('DELETE FROM reading_timer WHERE id = 1')
+                    timer = DB.timer(db)
+                    if not timer or not timer['stopped_at'] or not timer_matches(
+                        timer, book_id=book_id, started_at=values['timer_started_at'],
+                    ):
+                        raise ValueError('Этот таймер уже закрыт или ещё идёт. Проверь текущий сеанс.')
+                    selected = reading.timing(timer)['day']
+                saved_id = reading.save_session(
+                    db, book, day=selected, start_time=values['start_time'], end_time=values['end_time'],
+                    minutes=minutes, pages=pages, page_before=page_before, page_after=page_after,
+                    device_page_count=total, entry_id=entry_id, timer=timer,
+                )
+                if saved_id is None:
+                    raise HTTPException(404, 'Сеанс не найден.')
     except ValueError as error:
         return book_page(request, book_id, original_day or selected, error=str(error), values=values, mode=mode)
     return redirect(f'/books/{book_id}?day={selected.isoformat()}&saved={mode}')
